@@ -1,18 +1,67 @@
 const db = require('../db');
 
 /**
- * Service responsible for chat and message database operations and business logic.
+ * Service responsible for chat, messages database operations, and Ollama integration.
  */
 class ChatService {
   /**
-   * Helper function to call local Ollama instance running on host.
-   * 
-   * @param {Array<{role: string, content: string}>} messagesHistory 
-   * @returns {Promise<string>} Model response text.
+   * 1. Lists all models currently installed locally in Ollama.
    */
-  async getOllamaResponse(messagesHistory) {
+  async getInstalledModels() {
     const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
-    const MODEL = process.env.OLLAMA_MODEL || 'qwen2.5-coder:latest';
+    try {
+      const res = await fetch(`${OLLAMA_URL}/api/tags`);
+      if (!res.ok) throw new Error(`Ollama returned status ${res.status}`);
+
+      const data = await res.json();
+      return (data.models || []).map((m) => ({
+        name: m.name,
+        size: (m.size / (1024 * 1024 * 1024)).toFixed(2) + ' GB'
+      }));
+    } catch (error) {
+      console.error('Error fetching installed Ollama models:', error.message);
+      return [];
+    }
+  }
+
+  /**
+   * 2. Unloads active models from GPU/RAM to free up VRAM for the incoming request.
+   */
+  async unloadActiveModels() {
+    const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
+    try {
+      const res = await fetch(`${OLLAMA_URL}/api/ps`);
+      if (!res.ok) return;
+
+      const data = await res.json();
+      if (data.models && data.models.length > 0) {
+        for (const runningModel of data.models) {
+          await fetch(`${OLLAMA_URL}/api/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: runningModel.name, keep_alive: 0 })
+          });
+        }
+      }
+    } catch (error) {
+      console.warn('Warning: Could not unload active models from VRAM:', error.message);
+    }
+  }
+
+  /**
+   * 3. Calls Ollama with dynamic system prompt, custom model, and deterministic settings.
+   */
+  async getOllamaResponse(messagesHistory, selectedModel, systemPrompt) {
+    const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
+    const MODEL = selectedModel || process.env.OLLAMA_MODEL || 'qwen2.5-coder:14b-instruct-q4_K_M';
+
+    // Free VRAM before loading the target model
+    await this.unloadActiveModels();
+
+    // Se o usuário passou um systemPrompt, injeta no início; se não, envia apenas o histórico puro
+    const messagesPayload = systemPrompt && systemPrompt.trim()
+      ? [{ role: 'system', content: systemPrompt.trim() }, ...messagesHistory]
+      : messagesHistory;
 
     try {
       const response = await fetch(`${OLLAMA_URL}/api/chat`, {
@@ -20,8 +69,14 @@ class ChatService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: MODEL,
-          messages: messagesHistory,
-          stream: false
+          messages: messagesPayload,
+          stream: false,
+          options: {
+            temperature: 0.1,    // Precisão determinística para código
+            top_p: 0.85,
+            num_ctx: 8192        // Tamanho de contexto seguro para 6GB VRAM + 16GB RAM
+            // Remova num_gpu: 99 para permitir a divisão automática com a RAM
+          }
         })
       });
 
@@ -38,7 +93,7 @@ class ChatService {
   }
 
   /**
-   * Fetches all chats owned by a specific user.
+   * 4. Fetches all chats owned by a specific user.
    */
   async getUserChats(userId) {
     return db('chats')
@@ -54,12 +109,12 @@ class ChatService {
   }
 
   /**
-   * Creates a new chat session for a user.
+   * 5. Creates a new chat session for a user (garante retorno seguro do objeto inserido).
    */
   async createChat(userId, title = 'New Chat') {
-    const [insertResult] = await db('chats').insert({
+    const [insertedId] = await db('chats').insert({
       user_id: userId,
-      title
+      title: title
     });
 
     const chat = await db('chats')
@@ -70,15 +125,18 @@ class ChatService {
         'created_at as createdAt',
         'updated_at as updatedAt'
       )
-      .where(typeof insertResult === 'number' ? { id: insertResult } : { user_id: userId, title })
-      .orderBy('created_at', 'desc')
+      .where({ id: insertedId })
       .first();
+
+    if (!chat) {
+      throw new Error('FAILED_TO_CREATE_CHAT');
+    }
 
     return chat;
   }
 
   /**
-   * Retrieves message history for a chat if it belongs to the specified user.
+   * 6. Retrieves message history for a given chat ID.
    */
   async getChatMessages(chatId, userId) {
     const chat = await db('chats')
@@ -102,9 +160,9 @@ class ChatService {
   }
 
   /**
-   * Sends a user message, passes context to Ollama, and saves the generated response.
+   * 7. Sends user message, generates Ollama response, and stores both in MySQL.
    */
-  async sendMessage(chatId, userId, content) {
+  async sendMessage(chatId, userId, content, selectedModel, systemPrompt) {
     const chat = await db('chats')
       .where({ id: chatId, user_id: userId })
       .first();
@@ -113,7 +171,7 @@ class ChatService {
       throw new Error('CHAT_NOT_FOUND');
     }
 
-    // 1. Save user message
+    // 1. Persist user message
     await db('messages').insert({
       chat_id: chatId,
       sender: 'user',
@@ -126,23 +184,27 @@ class ChatService {
       .where({ chat_id: chatId })
       .orderBy('created_at', 'asc');
 
-    const formattedMessages = history.map(msg => ({
+    const formattedMessages = history.map((msg) => ({
       role: msg.sender === 'assistant' ? 'assistant' : 'user',
       content: msg.content
     }));
 
-    // 3. Get response from local Ollama model
-    const assistantContent = await this.getOllamaResponse(formattedMessages);
+    // 3. Request LLM completion with dynamic model and custom systemPrompt
+    const assistantContent = await this.getOllamaResponse(
+      formattedMessages,
+      selectedModel,
+      systemPrompt
+    );
 
-    // 4. Save assistant response
+    // 4. Persist assistant message
     const [messageId] = await db('messages').insert({
       chat_id: chatId,
       sender: 'assistant',
       content: assistantContent
     });
 
-    // 5. Fetch and return saved response record
-    const assistantMessage = await db('messages')
+    // 5. Return persisted assistant message
+    return db('messages')
       .select(
         'id',
         'chat_id as chatId',
@@ -150,23 +212,15 @@ class ChatService {
         'content',
         'created_at as createdAt'
       )
-      .where(typeof messageId === 'number' ? { id: messageId } : { chat_id: chatId, sender: 'assistant' })
-      .orderBy('created_at', 'desc')
+      .where({ id: messageId })
       .first();
-
-    return assistantMessage;
   }
 
   /**
-   * Deletes a chat session and all associated messages for a specific user.
-   * 
-   * @param {string|number} chatId 
-   * @param {number} userId 
-   * @returns {Promise<boolean>} True if deleted successfully.
+   * 8. Deletes a chat session and all associated messages.
    */
   async deleteChat(chatId, userId) {
     return db.transaction(async (trx) => {
-      // 1. Check if the chat exists and belongs to the requesting user
       const chat = await trx('chats')
         .where({ id: chatId, user_id: userId })
         .first();
@@ -175,12 +229,10 @@ class ChatService {
         throw new Error('CHAT_NOT_FOUND');
       }
 
-      // 2. Delete all related messages first (foreign key protection)
       await trx('messages')
         .where({ chat_id: chatId })
         .del();
 
-      // 3. Delete the chat session record
       await trx('chats')
         .where({ id: chatId, user_id: userId })
         .del();
@@ -188,11 +240,11 @@ class ChatService {
       return true;
     });
   }
+
   /**
-    * Updates the title of a specific chat checking for user ownership.
-    */
+   * 9. Updates the title of an existing chat.
+   */
   async updateChatTitle(chatId, userId, title) {
-    // 1. Verifica existência e propriedade
     const chat = await db('chats')
       .where({ id: chatId, user_id: userId })
       .first();
@@ -201,7 +253,6 @@ class ChatService {
       throw new Error('CHAT_NOT_FOUND');
     }
 
-    // 2. Executa o update
     await db('chats')
       .where({ id: chatId, user_id: userId })
       .update({
@@ -209,7 +260,6 @@ class ChatService {
         updated_at: db.fn.now()
       });
 
-    // 3. Retorna o registro atualizado
     return {
       id: chat.id,
       title,

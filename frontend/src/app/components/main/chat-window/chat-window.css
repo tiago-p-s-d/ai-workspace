@@ -197,6 +197,56 @@
 
 /* User */
 
+/* Seletor de Modelo no Header */
+.model-select {
+  background-color: #1e1e2e;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.model-select:focus {
+  border-color: #89b4fa;
+}
+
+/* Accordion de Raciocínio (Chain of Thought) */
+.thought-box {
+  background-color: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid #89b4fa;
+  border-radius: 4px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.thought-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: #a6adc8;
+  font-weight: 500;
+  user-select: none;
+}
+
+.thought-summary:hover {
+  color: #cdd6f4;
+}
+
+.thought-content {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9399b2;
+  white-space: pre-wrap;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
 .message-row.user .message-bubble {
     background: #e8dcc5;
   color: #121212;

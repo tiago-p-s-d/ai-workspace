@@ -16,12 +16,18 @@ export interface Message {
 export interface SendMessagePayload {
   chatId: string;
   content: string;
+  model?: string;
 }
 
 export interface Chat {
   id: string;
   title: string;
   createdAt?: string;
+}
+
+export interface OllamaModel {
+  name: string;
+  size: string;
 }
 
 @Injectable({
@@ -32,10 +38,19 @@ export class ChatWindowService {
   private apiUrl = inject(API_URL);
 
   /**
-   * Retrieves all messages belonging to a specific chat session.
-   * 
-   * @param chatId Unique identifier of the chat.
-   * @returns Observable emitting an array of messages.
+   * Busca a lista de modelos instalados no Ollama através do backend.
+   */
+  getAvailableModels(): Observable<OllamaModel[]> {
+    return this.http.get<OllamaModel[]>(`${this.apiUrl}/chats/models`).pipe(
+      catchError((error) => {
+        console.error('Failed to load Ollama models:', error);
+        return throwError(() => new Error('Could not retrieve available models.'));
+      })
+    );
+  }
+
+  /**
+   * Busca todas as mensagens de um chat específico.
    */
   getChatMessages(chatId: string): Observable<Message[]> {
     return this.http.get<Message[]>(`${this.apiUrl}/chats/${chatId}/messages`).pipe(
@@ -47,28 +62,25 @@ export class ChatWindowService {
   }
 
   /**
-   * Sends a user message to the backend and retrieves the assistant's response.
-   * 
-   * @param payload Object containing target chatId and message content.
-   * @returns Observable emitting the generated assistant message response.
+   * Envia uma mensagem e retorna a resposta do assistente.
    */
   sendMessage(payload: SendMessagePayload): Observable<Message> {
-    return this.http.post<Message>(`${this.apiUrl}/chats/${payload.chatId}/messages`, {
-      content: payload.content
-    }).pipe(
+    return this.http.post<Message>(
+      `${this.apiUrl}/chats/${payload.chatId}/messages`,
+      {
+        content: payload.content,
+        model: payload.model
+      }
+    ).pipe(
       catchError((error) => {
-        console.error('Failed to send message:', error);
-        return throwError(() => new Error('Could not process your message. Please try again.'));
+        console.error(`Failed to send message for chat ${payload.chatId}:`, error);
+        return throwError(() => new Error('Could not send message. Please try again.'));
       })
     );
   }
 
   /**
-   * Updates the title of a specific chat session.
-   * 
-   * @param chatId Unique identifier of the chat to update.
-   * @param title The new title to assign to the chat session.
-   * @returns Observable emitting the updated Chat object or status.
+   * Atualiza o título de uma sessão de chat.
    */
   updateChatTitle(chatId: string, title: string): Observable<Chat> {
     return this.http.patch<Chat>(`${this.apiUrl}/chats/${chatId}`, { title }).pipe(

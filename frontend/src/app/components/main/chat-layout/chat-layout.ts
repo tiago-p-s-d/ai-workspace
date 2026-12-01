@@ -1,4 +1,5 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, PLATFORM_ID } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
 import { UserService } from '../../../services/user/user.service';
@@ -11,46 +12,39 @@ import { UserService } from '../../../services/user/user.service';
   styleUrl: './chat-layout.css'
 })
 export class ChatLayout implements OnInit {
+  private platformId = inject(PLATFORM_ID);
   protected layoutService = inject(ChatLayoutService);
   private userService = inject(UserService);
   private router = inject(Router);
 
-  // Expose reactive signals and user state to the template
   chats = this.layoutService.chats;
   isLoading = this.layoutService.isLoading;
   userEmail: string | null = null;
 
   ngOnInit(): void {
-    this.userEmail = this.userService.getUserEmail();
-    this.fetchHistory();
+    // Executa apenas no navegador para evitar erro 401 e recusa de conexão no SSR
+    if (isPlatformBrowser(this.platformId)) {
+      this.userEmail = this.userService.getUserEmail();
+      this.fetchHistory();
+    }
   }
 
-  /**
-   * Triggers history loading via the layout service.
-   */
   fetchHistory(): void {
-    this.layoutService.loadUserChats().subscribe();
+    this.layoutService.loadUserChats().subscribe({
+      error: (err) => console.error('Failed to load chat history:', err)
+    });
   }
 
-  /**
-   * Triggers new chat creation and automatic route redirection.
-   */
   handleNewChat(): void {
     this.layoutService.createNewChat().subscribe();
   }
 
-  /**
-   * Handles user logout by purging token/cache and redirecting to the login route.
-   */
   handleLogout(): void {
     this.userService.logout();
     this.layoutService.clearState();
     this.router.navigate(['/login']);
   }
 
-  /**
-   * Handles chat deletion and redirects if the deleted chat is currently active.
-   */
   onDeleteChat(event: MouseEvent, chatId: string): void {
     event.stopPropagation();
     event.preventDefault();

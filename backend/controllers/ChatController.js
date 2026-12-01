@@ -19,6 +19,16 @@ class ChatController {
     }
   }
 
+  // ChatController.js
+  async listModels(req, res) {
+    try {
+      const models = await chatService.getInstalledModels();
+      return res.status(200).json(models);
+    } catch (error) {
+      return res.status(500).json({ message: 'Erro ao buscar modelos.' });
+    }
+  }
+
   /**
    * Creates a new chat for the logged-in user.
    */
@@ -64,20 +74,25 @@ class ChatController {
     try {
       const userId = req.user.id;
       const { chatId } = req.params;
-      const { content } = req.body;
+      const { content, model, systemPrompt } = req.body;
 
       if (!content || !content.trim()) {
         return res.status(400).json({ message: 'Message content cannot be empty.' });
       }
 
-      const response = await chatService.sendMessage(chatId, userId, content);
+      const response = await chatService.sendMessage(
+        chatId,
+        userId,
+        content,
+        model,
+        systemPrompt
+      );
 
       return res.status(201).json(response);
     } catch (error) {
       if (error.message === 'CHAT_NOT_FOUND') {
         return res.status(404).json({ message: 'Chat not found or access denied.' });
       }
-
       console.error('Error sending message:', error);
       return res.status(500).json({ message: 'Internal server error while sending message.' });
     }
