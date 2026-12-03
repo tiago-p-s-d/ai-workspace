@@ -21,6 +21,35 @@ services:
       retries: 10
       start_period: 30s
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-ollama
+    networks:
+      - ai-network
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-10m}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
   backend:
     build: ./backend
     container_name: ai-back
@@ -36,11 +65,11 @@ services:
       - .env
     environment:
       - DB_HOST=db
-      - OLLAMA_URL=http://host.docker.internal:11434
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - OLLAMA_URL=http://ollama:11434
     depends_on:
       db:
+        condition: service_healthy
+      ollama:
         condition: service_healthy
 
   frontend:
@@ -60,6 +89,7 @@ services:
 
 volumes:
   db_data:
+  ollama_data:
 
 networks:
   ai-network:

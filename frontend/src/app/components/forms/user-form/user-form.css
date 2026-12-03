@@ -64,3 +64,37 @@ button:disabled {
   background-color: #444;
   cursor: not-allowed;
 }
+
+.form-alert {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.9rem;
+}
+
+.form-alert.error {
+  background-color: rgba(231, 76, 60, 0.15);
+  border: 1px solid rgba(231, 76, 60, 0.5);
+  color: #ff8a80;
+}
+
+.form-alert.success {
+  background-color: rgba(46, 204, 113, 0.15);
+  border: 1px solid rgba(46, 204, 113, 0.5);
+  color: #81c784;
+}
+
+.auth-switch-link {
+  display: block;
+  margin-top: 14px;
+  color: #a0a0a0;
+  font-size: 0.85rem;
+  text-decoration: none;
+  text-align: right;
+  transition: color 0.2s;
+}
+
+.auth-switch-link:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}

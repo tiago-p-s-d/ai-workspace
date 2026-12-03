@@ -19,13 +19,17 @@ class ChatController {
     }
   }
 
-  // ChatController.js
   async listModels(req, res) {
     try {
       const models = await chatService.getInstalledModels();
       return res.status(200).json(models);
     } catch (error) {
-      return res.status(500).json({ message: 'Erro ao buscar modelos.' });
+      if (error.message === 'OLLAMA_UNAVAILABLE') {
+        return res.status(503).json({
+          message: 'Ollama service is currently unavailable.'
+        });
+      }
+      return res.status(500).json({ message: 'Failed to retrieve installed models.' });
     }
   }
 
@@ -43,6 +47,27 @@ class ChatController {
     } catch (error) {
       console.error('Error creating chat:', error);
       return res.status(500).json({ message: 'Internal server error while creating chat.' });
+    }
+  }
+
+  /**
+   * Retrieves metadata of a specific chat owned by the logged-in user.
+   */
+  async getChat(req, res) {
+    try {
+      const userId = req.user.id;
+      const { chatId } = req.params;
+
+      const chat = await chatService.getChatById(chatId, userId);
+
+      return res.status(200).json(chat);
+    } catch (error) {
+      if (error.message === 'CHAT_NOT_FOUND') {
+        return res.status(404).json({ message: 'Chat not found or access denied.' });
+      }
+
+      console.error('Error fetching chat:', error);
+      return res.status(500).json({ message: 'Internal server error while fetching chat.' });
     }
   }
 
@@ -92,6 +117,26 @@ class ChatController {
     } catch (error) {
       if (error.message === 'CHAT_NOT_FOUND') {
         return res.status(404).json({ message: 'Chat not found or access denied.' });
+      }
+      if (error.message === 'OLLAMA_MODEL_NOT_FOUND') {
+        return res.status(404).json({
+          message: 'Selected model is not installed in Ollama.'
+        });
+      }
+      if (error.message === 'OLLAMA_UNAVAILABLE') {
+        return res.status(503).json({
+          message: 'Local LLM service (Ollama) is unreachable. Check if it is running.'
+        });
+      }
+      if (error.message === 'OLLAMA_TIMEOUT') {
+        return res.status(504).json({
+          message: 'Model inference timed out before completing the response.'
+        });
+      }
+      if (error.message === 'OLLAMA_BAD_RESPONSE' || error.message === 'OLLAMA_EMPTY_RESPONSE') {
+        return res.status(502).json({
+          message: 'Local model returned an invalid or empty response.'
+        });
       }
       console.error('Error sending message:', error);
       return res.status(500).json({ message: 'Internal server error while sending message.' });

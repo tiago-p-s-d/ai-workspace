@@ -1,5 +1,13 @@
-var express = require('express');
 var path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env'), quiet: true });
+require('dotenv').config({ quiet: true });
+
+if (!process.env.JWT_SECRET) {
+  console.error('--- [AUTH] Fatal error: JWT_SECRET environment variable is not defined. ---');
+  process.exit(1);
+}
+
+var express = require('express');
 var cookieParser = require('cookie-parser');
 var logger = require('morgan');
 var cors = require('cors');

@@ -9,6 +9,7 @@ import { jwtDecode } from 'jwt-decode';
 export interface CustomJwtPayload {
   id: number;
   email?: string;
+  name?: string;
   nome?: string;
   sub?: string;
   exp?: number;
@@ -33,6 +34,7 @@ export class UserService {
     return this.http.post<any>(`${this.baseUrl}/users/login`, credentials).pipe(
       tap((response) => {
         if (response?.token && isPlatformBrowser(this.platformId)) {
+          localStorage.removeItem('chats_cache');
           localStorage.setItem(this.TOKEN_KEY, response.token);
         }
       })
@@ -70,6 +72,21 @@ export class UserService {
   }
 
   isLoggedIn(): boolean {
-    return !!this.getToken();
+    const token = this.getToken();
+    if (!token) {
+      return false;
+    }
+
+    try {
+      const decoded = jwtDecode<CustomJwtPayload>(token);
+      if (decoded.exp && decoded.exp * 1000 <= Date.now()) {
+        this.logout();
+        return false;
+      }
+      return true;
+    } catch {
+      this.logout();
+      return false;
+    }
   }
 }

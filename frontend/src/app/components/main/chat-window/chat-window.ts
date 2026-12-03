@@ -4,13 +4,14 @@ import {
   OnDestroy,
   inject,
   signal,
+  effect,
   ViewChild,
   ElementRef,
   AfterViewChecked,
   PLATFORM_ID
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import {
@@ -34,6 +35,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
 
   private platformId = inject(PLATFORM_ID);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private chatWindowService = inject(ChatWindowService);
   private chatLayoutService = inject(ChatLayoutService);
   private routeSubscription!: Subscription;
@@ -43,10 +45,12 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   messages = signal<Message[]>([]);
   isLoadingMessages = signal<boolean>(false);
   isSending = signal<boolean>(false);
+  errorBanner = signal<string | null>(null);
 
   // Sinais de Seleção de Modelo
   availableModels = signal<OllamaModel[]>([]);
-  selectedModel = signal<string>('qwen2.5-coder:14b-instruct-q4_K_M');
+  selectedModel = signal<string>('qwen2.5-coder:7b');
+  ollamaOnline = signal<boolean>(true);
 
   // Sinais de Título
   chatTitle = signal<string>('New Chat');
@@ -56,6 +60,22 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   userPrompt = '';
   private shouldScrollToBottom = false;
 
+  constructor() {
+    effect(() => {
+      const currentId = this.activeChatId();
+      const sidebarChats = this.chatLayoutService.chats();
+
+      if (!currentId || this.isEditingTitle()) {
+        return;
+      }
+
+      const matched = sidebarChats.find((c) => c.id === currentId);
+      if (matched) {
+        this.chatTitle.set(matched.title || 'New Chat');
+      }
+    });
+  }
+
   ngOnInit(): void {
     if (isPlatformBrowser(this.platformId)) {
       this.fetchInstalledModels();
@@ -64,8 +84,11 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     this.routeSubscription = this.route.paramMap.subscribe((params) => {
       const id = params.get('id');
       this.activeChatId.set(id);
+      this.errorBanner.set(null);
+      this.isEditingTitle.set(false);
 
       if (id && isPlatformBrowser(this.platformId)) {
+        this.syncTitleIfMissing(id);
         this.loadMessages(id);
       } else {
         this.messages.set([]);
@@ -74,16 +97,45 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     });
   }
 
+  private syncTitleIfMissing(chatId: string): void {
+    const existing = this.chatLayoutService.chats().find((c) => c.id === chatId);
+    if (existing) {
+      this.chatTitle.set(existing.title || 'New Chat');
+      return;
+    }
+
+    this.chatWindowService.getChatDetails(chatId).subscribe({
+      next: (chat) => {
+        if (this.activeChatId() === chatId) {
+          this.chatTitle.set(chat.title || 'New Chat');
+        }
+      },
+      error: (err: Error & { status?: number }) => {
+        if (err.status === 404) {
+          this.chatLayoutService.removeChatFromState(chatId);
+          this.router.navigate(['/chat']);
+        }
+      }
+    });
+  }
+
   fetchInstalledModels(): void {
     this.chatWindowService.getAvailableModels().subscribe({
       next: (models) => {
+        this.ollamaOnline.set(true);
         this.availableModels.set(models);
         if (models.length > 0 && !models.some((m) => m.name === this.selectedModel())) {
           this.selectedModel.set(models[0].name);
         }
       },
-      error: (err) => console.error('Failed to load Ollama models:', err)
+      error: () => {
+        this.ollamaOnline.set(false);
+      }
     });
+  }
+
+  dismissError(): void {
+    this.errorBanner.set(null);
   }
 
   extractThinking(content: string): string | null {
@@ -163,12 +215,20 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     this.isLoadingMessages.set(true);
     this.chatWindowService.getChatMessages(chatId).subscribe({
       next: (data) => {
-        this.messages.set(data);
-        this.isLoadingMessages.set(false);
-        this.shouldScrollToBottom = true;
+        if (this.activeChatId() === chatId) {
+          this.messages.set(data);
+          this.isLoadingMessages.set(false);
+          this.shouldScrollToBottom = true;
+        }
       },
-      error: () => {
+      error: (err: Error & { status?: number }) => {
         this.isLoadingMessages.set(false);
+        if (err.status === 404) {
+          this.chatLayoutService.removeChatFromState(chatId);
+          this.router.navigate(['/chat']);
+          return;
+        }
+        this.errorBanner.set(err.message || 'Failed to load conversation messages.');
       }
     });
   }
@@ -180,6 +240,8 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     if (!content || !chatId || this.isSending()) {
       return;
     }
+
+    this.errorBanner.set(null);
 
     const userMessage: Message = {
       chatId,
@@ -204,12 +266,27 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
       })
       .subscribe({
         next: (assistantMessage) => {
+          this.ollamaOnline.set(true);
           this.messages.update((list) => [...list, assistantMessage]);
+          this.chatLayoutService.touchChatInState(chatId);
           this.isSending.set(false);
           this.shouldScrollToBottom = true;
         },
-        error: () => {
+        error: (err: Error & { status?: number }) => {
           this.isSending.set(false);
+
+          // Rollback unsaved optimistic message and restore user prompt
+          this.messages.update((list) => list.filter((m) => m !== userMessage));
+          if (!this.userPrompt.trim()) {
+            this.userPrompt = content;
+            setTimeout(() => this.adjustTextareaHeight());
+          }
+
+          if (err.status === 503) {
+            this.ollamaOnline.set(false);
+          }
+
+          this.errorBanner.set(err.message || 'Could not send message. Please try again.');
         }
       });
   }

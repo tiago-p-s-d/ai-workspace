@@ -78,6 +78,19 @@ button:disabled {
 }
 
 .forgot-link:hover {
-  color: #333332;
+  color: #ffffff;
   text-decoration: underline;
+}
+
+.form-alert {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.9rem;
+}
+
+.form-alert.error {
+  background-color: rgba(231, 76, 60, 0.15);
+  border: 1px solid rgba(231, 76, 60, 0.5);
+  color: #ff8a80;
 }

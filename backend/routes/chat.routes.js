@@ -13,6 +13,7 @@ chatRoutes.get('/models', (req, res) => chatController.listModels(req, res));
 // Rotas de gerenciamento de Chats
 chatRoutes.get('/', (req, res) => chatController.listChats(req, res));
 chatRoutes.post('/', (req, res) => chatController.createChat(req, res));
+chatRoutes.get('/:chatId', (req, res) => chatController.getChat(req, res));
 chatRoutes.delete('/:chatId', (req, res) => chatController.deleteChat(req, res));
 chatRoutes.patch('/:chatId', (req, res) => chatController.updateTitle(req, res));
 

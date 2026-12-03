@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable, catchError, throwError } from 'rxjs';
 import { API_URL } from '../../../app.config';
 
@@ -37,14 +37,33 @@ export class ChatWindowService {
   private http = inject(HttpClient);
   private apiUrl = inject(API_URL);
 
+  private buildApiError(error: HttpErrorResponse, fallbackMessage: string): Error & { status?: number } {
+    const serverMessage = error?.error?.message || error?.error?.error;
+    const err = new Error(serverMessage || fallbackMessage) as Error & { status?: number };
+    err.status = error?.status;
+    return err;
+  }
+
   /**
    * Busca a lista de modelos instalados no Ollama através do backend.
    */
   getAvailableModels(): Observable<OllamaModel[]> {
     return this.http.get<OllamaModel[]>(`${this.apiUrl}/chats/models`).pipe(
-      catchError((error) => {
+      catchError((error: HttpErrorResponse) => {
         console.error('Failed to load Ollama models:', error);
-        return throwError(() => new Error('Could not retrieve available models.'));
+        return throwError(() => this.buildApiError(error, 'Could not retrieve available models.'));
+      })
+    );
+  }
+
+  /**
+   * Busca os metadados de um chat específico do usuário autenticado.
+   */
+  getChatDetails(chatId: string): Observable<Chat> {
+    return this.http.get<Chat>(`${this.apiUrl}/chats/${chatId}`).pipe(
+      catchError((error: HttpErrorResponse) => {
+        console.error(`Failed to load chat details for ${chatId}:`, error);
+        return throwError(() => this.buildApiError(error, 'Could not retrieve chat details.'));
       })
     );
   }
@@ -54,9 +73,9 @@ export class ChatWindowService {
    */
   getChatMessages(chatId: string): Observable<Message[]> {
     return this.http.get<Message[]>(`${this.apiUrl}/chats/${chatId}/messages`).pipe(
-      catchError((error) => {
+      catchError((error: HttpErrorResponse) => {
         console.error(`Failed to load messages for chat ${chatId}:`, error);
-        return throwError(() => new Error('Could not retrieve chat messages.'));
+        return throwError(() => this.buildApiError(error, 'Could not retrieve chat messages.'));
       })
     );
   }
@@ -72,9 +91,9 @@ export class ChatWindowService {
         model: payload.model
       }
     ).pipe(
-      catchError((error) => {
+      catchError((error: HttpErrorResponse) => {
         console.error(`Failed to send message for chat ${payload.chatId}:`, error);
-        return throwError(() => new Error('Could not send message. Please try again.'));
+        return throwError(() => this.buildApiError(error, 'Could not send message. Please try again.'));
       })
     );
   }
@@ -84,9 +103,9 @@ export class ChatWindowService {
    */
   updateChatTitle(chatId: string, title: string): Observable<Chat> {
     return this.http.patch<Chat>(`${this.apiUrl}/chats/${chatId}`, { title }).pipe(
-      catchError((error) => {
+      catchError((error: HttpErrorResponse) => {
         console.error(`Failed to update title for chat ${chatId}:`, error);
-        return throwError(() => new Error('Could not update chat title. Please try again.'));
+        return throwError(() => this.buildApiError(error, 'Could not update chat title. Please try again.'));
       })
     );
   }

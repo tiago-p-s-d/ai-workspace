@@ -69,11 +69,14 @@ export class ChatLayoutService {
   }
 
   /**
-   * Resets local signals state upon user logout.
+   * Resets local signals state and browser cache upon user logout or session switch.
    */
   clearState(): void {
     this.chats.set([]);
     this.isLoading.set(false);
+    if (isPlatformBrowser(this.platformId)) {
+      localStorage.removeItem(this.CACHE_KEY);
+    }
   }
 
   /**
@@ -132,8 +135,27 @@ export class ChatLayoutService {
   updateChatTitleInState(chatId: string, newTitle: string): void {
     this.chats.update((list: Chat[]) => {
       const updated = list.map((chat: Chat) => 
-        chat.id === chatId ? { ...chat, title: newTitle } : chat
+        chat.id === chatId
+          ? { ...chat, title: newTitle, updatedAt: new Date().toISOString() }
+          : chat
       );
+      this.saveToCache(updated);
+      return updated;
+    });
+  }
+
+  /**
+   * Moves an active chat to the top of the sidebar when a new message is sent.
+   */
+  touchChatInState(chatId: string): void {
+    this.chats.update((list: Chat[]) => {
+      const target = list.find((c) => c.id === chatId);
+      if (!target) {
+        return list;
+      }
+      const updatedTarget: Chat = { ...target, updatedAt: new Date().toISOString() };
+      const rest = list.filter((c) => c.id !== chatId);
+      const updated = [updatedTarget, ...rest];
       this.saveToCache(updated);
       return updated;
     });

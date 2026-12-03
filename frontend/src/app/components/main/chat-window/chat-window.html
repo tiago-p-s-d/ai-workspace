@@ -36,7 +36,8 @@
     </div>
 
     <div class="chat-title-info">
-      <span class="status-dot"></span>
+      <span class="status-dot" [class.offline]="!ollamaOnline()"
+        [title]="ollamaOnline() ? 'Ollama connected' : 'Ollama unreachable'"></span>
       <select class="model-select" [ngModel]="selectedModel()" (ngModelChange)="selectedModel.set($event)">
         @for (m of availableModels(); track m.name) {
         <option [value]="m.name">{{ m.name }} ({{ m.size }})</option>
@@ -47,6 +48,13 @@
     </div>
   </header>
 
+  @if (errorBanner()) {
+  <div class="chat-error-banner" role="alert">
+    <span>{{ errorBanner() }}</span>
+    <button type="button" class="banner-close" (click)="dismissError()" aria-label="Dismiss error">&times;</button>
+  </div>
+  }
+
   <!-- Área de Mensagens com Bloco de Raciocínio (Chain of Thought) -->
   <div #scrollContainer class="messages-viewport">
     @if (isLoadingMessages()) {
@@ -55,7 +63,7 @@
       <p>Loading history...</p>
     </div>
     } @else {
-    @for (msg of messages(); track $index) {
+    @for (msg of messages(); track msg.id ?? $index) {
     <div class="message-row" [class.user]="msg.sender === 'user'" [class.assistant]="msg.sender === 'assistant'">
       <div class="message-bubble">
         <div class="bubble-header">

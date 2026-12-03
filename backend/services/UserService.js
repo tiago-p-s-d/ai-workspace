@@ -10,16 +10,26 @@ const bcrypt = require('bcryptjs');
  */
 const createUser = async ({ name, email, password }) => {
     const saltRounds = 10;
+    const normalizedEmail = email.trim().toLowerCase();
+    const trimmedName = name.trim();
 
     const password_hash = await bcrypt.hash(password, saltRounds);
 
-    const [id] = await db('users').insert({
-        name,
-        email,
-        password_hash
-    });
+    try {
+        const [id] = await db('users').insert({
+            name: trimmedName,
+            email: normalizedEmail,
+            password_hash
+        });
 
-    return id;
+        return id;
+    } catch (error) {
+        if (error && error.code === 'ER_DUP_ENTRY') {
+            const dupError = new Error('EMAIL_ALREADY_EXISTS');
+            throw dupError;
+        }
+        throw error;
+    }
 };
 
 /**
@@ -29,7 +39,8 @@ const createUser = async ({ name, email, password }) => {
  * @throws {Error} If credentials are invalid
  */
 const authenticate = async (email, password) => {
-    const user = await db('users').where({ email }).first();
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await db('users').where({ email: normalizedEmail }).first();
     
     if (!user) {
         throw new Error('Invalid credentials');

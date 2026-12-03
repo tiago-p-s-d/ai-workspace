@@ -1,6 +1,14 @@
 <div class="main-wrapper">
   <div class="form-window">
     <h3 class="title">Create New User</h3>
+
+    @if (errorMessage()) {
+      <div class="form-alert error">{{ errorMessage() }}</div>
+    }
+
+    @if (successMessage()) {
+      <div class="form-alert success">{{ successMessage() }}</div>
+    }
     
     <form [formGroup]="userForm" (ngSubmit)="onSubmit()">
       <div class="field-group">
@@ -15,12 +23,14 @@
 
       <div class="field-group">
         <label for="password">Password</label>
-        <input formControlName="password" type="password" id="password" placeholder="Create a secure password">
+        <input formControlName="password" type="password" id="password" placeholder="Minimum 6 characters">
       </div>
 
-      <button type="submit" [disabled]="userForm.invalid">
-        Register User
+      <button type="submit" [disabled]="userForm.invalid || isSubmitting()">
+        {{ isSubmitting() ? 'Creating Account...' : 'Register User' }}
       </button>
+
+      <a routerLink="/login" class="auth-switch-link">Already have an account? Sign in</a>
     </form>
   </div>
 </div>
