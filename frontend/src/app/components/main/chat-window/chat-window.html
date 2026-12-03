@@ -16,7 +16,7 @@
     <p>Select a conversation from the sidebar or start a new chat to begin.</p>
   </div>
   } @else {
-  <!-- Header com Seletor de Modelo Dinâmico -->
+  <!-- Header com Título, Medidor de Memória/Contexto e Seletor de Modelo -->
   <header class="chat-header">
     <div class="title-container">
       @if (isEditingTitle()) {
@@ -36,6 +36,62 @@
     </div>
 
     <div class="chat-title-info">
+      <!-- Medidor de Memória e Janela de Contexto -->
+      <div class="context-meter-wrapper">
+        <button type="button" class="context-pill" (click)="toggleContextPopover($event)"
+          title="Clique para inspecionar memória e uso de contexto">
+          <i class="bi bi-cpu"></i>
+          <span>{{ contextTelemetry().activeMessages }}/{{ contextTelemetry().totalMessages }} msgs</span>
+          <span class="ctx-divider">•</span>
+          <span>{{ effectiveContextPercent() }}% ctx</span>
+          <span class="ctx-mini-bar">
+            <span class="ctx-mini-fill"
+              [class.warn]="effectiveContextPercent() >= 70 && effectiveContextPercent() < 90"
+              [class.danger]="effectiveContextPercent() >= 90"
+              [style.width.%]="effectiveContextPercent()"></span>
+          </span>
+        </button>
+
+        @if (showContextPopover()) {
+        <div class="context-popover">
+          <div class="popover-title">Memória &amp; Janela de Contexto</div>
+          <div class="popover-row">
+            <span>Mensagens ativas na janela:</span>
+            <strong>{{ contextTelemetry().activeMessages }} de {{ contextTelemetry().totalMessages }}</strong>
+          </div>
+          <div class="popover-row">
+            <span>Âncora de memória longa:</span>
+            <strong [class.anchor-on]="contextTelemetry().memoryAnchorActive">
+              {{ contextTelemetry().memoryAnchorActive ? 'Ativa (fatos iniciais preservados)' : 'Pronta (100% no contexto)' }}
+            </strong>
+          </div>
+          <div class="popover-row">
+            <span>Tokens usados / Janela (num_ctx):</span>
+            <strong>
+              {{ contextTelemetry().promptTokens + contextTelemetry().completionTokens + pendingAttachmentTokens() }}
+              / {{ contextTelemetry().numCtx }}
+            </strong>
+          </div>
+          <div class="popover-row">
+            <span>Reserva máx. resposta (num_predict):</span>
+            <strong>{{ contextTelemetry().numPredict }} tok</strong>
+          </div>
+          @if (pendingAttachmentTokens() > 0) {
+          <div class="popover-row">
+            <span>Anexos pendentes no input:</span>
+            <strong>+{{ pendingAttachmentTokens() }} tok</strong>
+          </div>
+          }
+          @if (contextTelemetry().tokPerSec > 0) {
+          <div class="popover-row">
+            <span>Velocidade da última geração:</span>
+            <strong>{{ contextTelemetry().tokPerSec }} tok/s</strong>
+          </div>
+          }
+        </div>
+        }
+      </div>
+
       <span class="status-dot" [class.offline]="!ollamaOnline()"
         [title]="ollamaOnline() ? 'Ollama connected' : 'Ollama unreachable'"></span>
       <select class="model-select" [ngModel]="selectedModel()" (ngModelChange)="selectedModel.set($event)">
@@ -55,8 +111,8 @@
   </div>
   }
 
-  <!-- Área de Mensagens com Bloco de Raciocínio (Chain of Thought) -->
-  <div #scrollContainer class="messages-viewport">
+  <!-- Área de Mensagens com Raciocínio (CoT), Anexos e Markdown -->
+  <div #scrollContainer class="messages-viewport" (click)="onMessagesClick($event)">
     @if (isLoadingMessages()) {
     <div class="loader-container">
       <div class="spinner"></div>
@@ -70,66 +126,149 @@
           <span class="sender-label">{{ msg.sender === 'user' ? 'You' : 'Assistant' }}</span>
         </div>
 
-        <!-- Se houver bloco <think>, renderiza um accordion retrátil -->
-        @if (msg.sender === 'assistant' && extractThinking(msg.content)) {
-        <details class="thought-box" open>
-          <summary class="thought-summary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path
-                d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z">
-              </path>
-              <path d="M9 21h6"></path>
-            </svg>
-            Processo de Raciocínio (Chain of Thought)
-          </summary>
-          <div class="thought-content">
-            {{ extractThinking(msg.content) }}
-          </div>
-        </details>
-        }
+        @if (msg.sender === 'user') {
+          <!-- Cards de Documentos Anexados na Mensagem do Usuário -->
+          @for (att of extractAttachments(msg.content); track att.name) {
+          <details class="message-attachment-card">
+            <summary class="attachment-card-summary">
+              <i class="bi"
+                [class.bi-file-earmark-word]="att.type === 'word'"
+                [class.bi-file-earmark-spreadsheet]="att.type === 'spreadsheet'"
+                [class.bi-file-earmark-pdf]="att.type === 'pdf'"
+                [class.bi-file-earmark-text]="att.type !== 'word' && att.type !== 'spreadsheet' && att.type !== 'pdf'"></i>
+              <div class="attachment-card-info">
+                <span class="attachment-card-name">{{ att.name }}</span>
+                @if (att.meta) {
+                <span class="attachment-card-meta">{{ att.meta }}</span>
+                }
+              </div>
+            </summary>
+            <pre class="attachment-card-preview">{{ att.body }}</pre>
+          </details>
+          }
 
-        <!-- Conteúdo Limpo da Mensagem -->
-        <div class="message-content">
-          {{ msg.sender === 'assistant' ? cleanContent(msg.content) : msg.content }}
-        </div>
+          <div class="message-content user-text">{{ stripAttachments(msg.content) }}</div>
+        } @else {
+          <!-- Accordion de Raciocínio (<think>) em tempo real -->
+          @if (extractThinking(msg.content)) {
+          <details class="thought-box" [attr.open]="isThinkingInProgress(msg.content) ? '' : null">
+            <summary class="thought-summary">
+              <i class="bi bi-lightbulb"></i>
+              <span>
+                {{ isThinkingInProgress(msg.content) ? 'Raciocinando em tempo real...' : 'Processo de Raciocínio (Chain of Thought)' }}
+              </span>
+            </summary>
+            <div class="thought-content">{{ extractThinking(msg.content) }}</div>
+          </details>
+          }
+
+          <!-- Conteúdo Markdown Renderizado com Destaque de Código -->
+          @if (cleanContent(msg.content)) {
+          <div class="message-content md-rendered" [innerHTML]="cleanContent(msg.content) | markdown"></div>
+          } @else if (isSending() && !isThinkingInProgress(msg.content)) {
+          <div class="typing-dots">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          }
+        }
       </div>
     </div>
     } @empty {
     <div class="empty-conversation">
-      <p>Your conversation is empty. Send a message below to start!</p>
-    </div>
-    }
-
-    @if (isSending()) {
-    <div class="message-row assistant">
-      <div class="message-bubble typing-bubble">
-        <span class="sender-label">Assistant</span>
-        <div class="typing-dots">
-          <span></span>
-          <span></span>
-          <span></span>
-        </div>
-      </div>
+      <p>Your conversation is empty. Attach a document with <strong>+</strong> or send a message below to start!</p>
     </div>
     }
     }
   </div>
 
-  <!-- Input Footer -->
+  <!-- Input Footer com Menu '+' de Documentos e Botão Send / Stop -->
   <footer class="input-area">
+    <input #filePicker type="file" hidden multiple [accept]="fileAcceptFilter()" (change)="onFilesSelected($event)" />
+
+    <!-- Chips de Documentos Anexados Antes do Envio -->
+    @if (pendingAttachments().length > 0 || isExtractingDoc()) {
+    <div class="pending-attachments-bar">
+      @for (doc of pendingAttachments(); track doc.fileName) {
+      <div class="attachment-chip" [class.truncated]="doc.truncated" [title]="doc.summaryMeta">
+        <i class="bi"
+          [class.bi-file-earmark-word]="doc.fileType === 'word'"
+          [class.bi-file-earmark-spreadsheet]="doc.fileType === 'spreadsheet'"
+          [class.bi-file-earmark-pdf]="doc.fileType === 'pdf'"
+          [class.bi-file-earmark-code]="doc.fileType === 'text' || doc.fileType === 'markdown'"></i>
+        <div class="chip-meta">
+          <span class="chip-name">{{ doc.fileName }}</span>
+          <span class="chip-sub">{{ doc.summaryMeta }}</span>
+        </div>
+        <button type="button" class="chip-remove" (click)="removePendingAttachment(doc.fileName)"
+          title="Remover anexo">&times;</button>
+      </div>
+      }
+
+      @if (isExtractingDoc()) {
+      <div class="attachment-chip loading">
+        <span class="mini-spinner"></span>
+        <span class="chip-name">Extraindo texto do documento...</span>
+      </div>
+      }
+    </div>
+    }
+
     <form (ngSubmit)="handleSendMessage()" class="input-form">
       <div class="input-wrapper">
+        <!-- Botão '+' com Menu Popover de Anexos -->
+        <div class="plus-menu-wrapper">
+          <button type="button" class="btn-plus" [class.open]="isPlusMenuOpen()" [disabled]="isSending()"
+            (click)="togglePlusMenu($event)" title="Adicionar documentos para análise">
+            <i class="bi bi-plus-lg"></i>
+          </button>
+
+          @if (isPlusMenuOpen()) {
+          <div class="plus-popover-menu">
+            <div class="plus-menu-header">Adicionar ao contexto</div>
+            <button type="button" class="plus-menu-item" (click)="triggerFileSelect('docs')">
+              <i class="bi bi-file-earmark-word"></i>
+              <div class="menu-item-text">
+                <span class="item-title">Documento de Texto / Word / PDF</span>
+                <span class="item-desc">.docx, .pdf, .txt, .md</span>
+              </div>
+            </button>
+            <button type="button" class="plus-menu-item" (click)="triggerFileSelect('sheets')">
+              <i class="bi bi-file-earmark-spreadsheet"></i>
+              <div class="menu-item-text">
+                <span class="item-title">Planilha / Dados Tabulares</span>
+                <span class="item-desc">.xlsx, .xls, .csv, .tsv, .ods, .json</span>
+              </div>
+            </button>
+            <button type="button" class="plus-menu-item" (click)="triggerFileSelect('code')">
+              <i class="bi bi-file-earmark-code"></i>
+              <div class="menu-item-text">
+                <span class="item-title">Código-Fonte ou Log</span>
+                <span class="item-desc">.ts, .js, .py, .sql, .yaml, .log</span>
+              </div>
+            </button>
+          </div>
+          }
+        </div>
+
         <textarea #messageInput [(ngModel)]="userPrompt" name="userPrompt" rows="1"
-          placeholder="Type a message... (Enter to send, Shift+Enter for new line)" [disabled]="isSending()"
-          (input)="adjustTextareaHeight()" (keydown)="onKeydown($event)"></textarea>
-        <button type="submit" class="btn-send" [disabled]="!userPrompt.trim() || isSending()" title="Send message">
+          placeholder="Digite sua mensagem ou anexe um documento no + (Enter envia, Shift+Enter quebra linha)"
+          [disabled]="isSending()" (input)="adjustTextareaHeight()" (keydown)="onKeydown($event)"></textarea>
+
+        @if (isSending()) {
+        <button type="button" class="btn-stop" (click)="stopGeneration()" title="Parar geração imediatamente">
+          <i class="bi bi-stop-fill"></i>
+        </button>
+        } @else {
+        <button type="submit" class="btn-send" [disabled]="!canSend()" title="Enviar mensagem">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="22" y1="2" x2="11" y2="13"></line>
             <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
           </svg>
         </button>
+        }
       </div>
     </form>
   </footer>

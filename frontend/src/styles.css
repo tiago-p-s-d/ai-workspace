@@ -1,4 +1,160 @@
-*{
+* {
   margin: 0;
   padding: 0;
+  box-sizing: border-box;
+}
+
+/* Global Markdown & Code Syntax Highlighting Styles (for [innerHTML] rendering) */
+.md-rendered {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: inherit;
+  word-break: break-word;
+}
+
+.md-rendered .md-p {
+  margin: 0 0 0.65rem 0;
+}
+
+.md-rendered .md-p:last-child {
+  margin-bottom: 0;
+}
+
+.md-rendered .md-h1,
+.md-rendered .md-h2,
+.md-rendered .md-h3,
+.md-rendered .md-h4 {
+  margin: 0.9rem 0 0.45rem 0;
+  font-weight: 600;
+  color: #f5efe6;
+}
+
+.md-rendered .md-h1 { font-size: 1.25rem; }
+.md-rendered .md-h2 { font-size: 1.12rem; }
+.md-rendered .md-h3 { font-size: 1.02rem; }
+.md-rendered .md-h4 { font-size: 0.95rem; }
+
+.md-rendered .md-list {
+  margin: 0.4rem 0 0.75rem 1.35rem;
+}
+
+.md-rendered .md-list li {
+  margin-bottom: 0.28rem;
+}
+
+.md-rendered .md-inline-code {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f9e2af;
+  padding: 0.12rem 0.38rem;
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 0.86em;
+}
+
+.md-rendered .md-quote {
+  border-left: 3px solid #e8dcc5;
+  padding: 0.35rem 0.75rem;
+  margin: 0.5rem 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cdd6f4;
+  border-radius: 0 4px 4px 0;
+}
+
+.md-rendered .md-hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  margin: 0.85rem 0;
+}
+
+.md-rendered .md-code-block {
+  margin: 0.75rem 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #3a3a4a;
+  background: #14141d;
+}
+
+.md-rendered .md-code-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.38rem 0.75rem;
+  background: #1e1e2e;
+  border-bottom: 1px solid #313244;
+  font-size: 0.76rem;
+}
+
+.md-rendered .md-code-lang {
+  color: #a6adc8;
+  text-transform: lowercase;
+  font-family: monospace;
+  font-weight: 600;
+}
+
+.md-rendered .md-copy-btn {
+  background: #313244;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.md-rendered .md-copy-btn:hover {
+  background: #45475a;
+  color: #ffffff;
+}
+
+.md-rendered .md-code-block pre {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: #cdd6f4;
+}
+
+.md-rendered .hl-keyword {
+  color: #cba6f7;
+  font-weight: 500;
+}
+
+.md-rendered .hl-string {
+  color: #a6e3a1;
+}
+
+.md-rendered .hl-comment {
+  color: #6c7086;
+  font-style: italic;
+}
+
+.md-rendered .hl-number {
+  color: #fab387;
+}
+
+.md-rendered .md-table-wrap {
+  overflow-x: auto;
+  margin: 0.65rem 0;
+}
+
+.md-rendered .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.md-rendered .md-table th,
+.md-rendered .md-table td {
+  border: 1px solid #444;
+  padding: 0.42rem 0.65rem;
+  text-align: left;
+}
+
+.md-rendered .md-table th {
+  background: #1e1e2e;
+  color: #e8dcc5;
+  font-weight: 600;
 }

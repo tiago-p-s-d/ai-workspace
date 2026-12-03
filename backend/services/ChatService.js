@@ -3,12 +3,15 @@ const db = require('../db');
 
 const DEFAULT_SYSTEM_PROMPT = [
   'You are a senior AI software engineering assistant running locally inside AI Workspace.',
-  'You have full access to the messages in the current conversation history provided in this request; always consult and reference earlier messages in this chat when answering follow-up questions.',
-  'Reply in the same language used by the user, follow all constraints strictly, avoid repetitive disclaimers, and stop immediately once the requested answer is complete.'
+  'You have full access to the messages and attached documents (<attachment>) in the current conversation history provided in this request; always consult and reference earlier messages and session memory notes when answering follow-up questions.',
+  'Reply in the same language used by the user, format code blocks with markdown language tags, follow all constraints strictly, avoid repetitive disclaimers, and stop immediately once the requested answer is complete.'
 ].join(' ');
 
+const KEY_FACT_REGEX =
+  /\b(meu nome|me chamo|sou o |sou a |my name|i am |lembre|guarde|regra|importante|minha stack|meu projeto|uso |utilizo |ambiente|código secreto|senha|chave|prefiro)\b/i;
+
 /**
- * Service responsible for chat, messages database operations, and Ollama integration.
+ * Service responsible for chat, messages database operations, context memory management, and Ollama integration.
  */
 class ChatService {
   getOllamaUrl() {
@@ -74,68 +77,169 @@ class ChatService {
     return Math.ceil((text || '').length / 3.5) + 6;
   }
 
-  /**
-   * Keeps the most recent messages that fit safely inside the input token budget,
-   * preventing llama.cpp context-shifting from erasing the system prompt or user instructions.
-   */
-  fitHistoryToBudget(messagesHistory, maxHistoryTokens) {
-    if (!Array.isArray(messagesHistory) || messagesHistory.length === 0) {
-      return [];
-    }
-
-    const selected = [];
-    let usedTokens = 0;
-
-    for (let i = messagesHistory.length - 1; i >= 0; i--) {
-      const msg = messagesHistory[i];
-      const msgTokens = this.estimateTokens(msg.content);
-      const isLatestUserPrompt = i === messagesHistory.length - 1;
-
-      if (!isLatestUserPrompt && usedTokens + msgTokens > maxHistoryTokens) {
-        break;
-      }
-
-      selected.unshift(msg);
-      usedTokens += msgTokens;
-    }
-
-    return selected;
+  stripAttachmentBodiesForPreview(text) {
+    return (text || '')
+      .replace(/<attachment\s+([^>]*)>[\s\S]*?<\/attachment>/gi, (_, attrs) => {
+        const nameMatch = attrs.match(/name="([^"]+)"/i);
+        return nameMatch ? `[Documento anexado: ${nameMatch[1]}]` : '[Documento anexado]';
+      })
+      .trim();
   }
 
   /**
-   * 3. Calls Ollama with dynamic system prompt, anti-loop sampling, and context budget protection.
+   * Extracts key facts (identity, preferences, explicit constraints, opening goal)
+   * from older evicted user turns so the model remembers critical info even 50+ messages later.
    */
-  async getOllamaResponse(messagesHistory, selectedModel, systemPrompt) {
-    const OLLAMA_URL = this.getOllamaUrl();
+  extractSessionMemoryAnchor(evictedMessages, maxAnchorTokens = 320) {
+    if (!Array.isArray(evictedMessages) || evictedMessages.length === 0) {
+      return '';
+    }
+
+    const notes = [];
+    const seen = new Set();
+
+    const userEvicted = evictedMessages.filter((m) => m.role === 'user');
+    if (userEvicted.length > 0) {
+      const firstClean = this.stripAttachmentBodiesForPreview(userEvicted[0].content)
+        .replace(/\s+/g, ' ')
+        .slice(0, 220);
+      if (firstClean) {
+        notes.push(`- Início da conversa: "${firstClean}"`);
+        seen.add(firstClean.toLowerCase());
+      }
+    }
+
+    for (const msg of userEvicted) {
+      const clean = this.stripAttachmentBodiesForPreview(msg.content);
+      const sentences = clean.split(/(?<=[.!?;\n])\s+/);
+
+      for (const sentence of sentences) {
+        const trimmed = sentence.replace(/\s+/g, ' ').trim();
+        if (trimmed.length < 4 || trimmed.length > 220) continue;
+
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key) && KEY_FACT_REGEX.test(trimmed)) {
+          seen.add(key);
+          notes.push(`- Fato mencionado pelo usuário: "${trimmed}"`);
+        }
+      }
+    }
+
+    let anchor = '';
+    for (const line of notes) {
+      const candidate = anchor ? `${anchor}\n${line}` : line;
+      if (this.estimateTokens(candidate) > maxAnchorTokens) {
+        break;
+      }
+      anchor = candidate;
+    }
+
+    return anchor;
+  }
+
+  /**
+   * Builds bounded context payload with sliding window + automatic memory anchor for older evicted turns.
+   */
+  buildBoundedContext(messagesHistory, selectedModel, systemPrompt) {
     const MODEL =
       (typeof selectedModel === 'string' && selectedModel.trim()) ||
       process.env.OLLAMA_MODEL ||
       'qwen2.5-coder:7b';
-    const NUM_CTX = Number(process.env.OLLAMA_NUM_CTX) || 6144;
-    const CONFIGURED_PREDICT = Number(process.env.OLLAMA_NUM_PREDICT) || 2048;
-    const NUM_PREDICT = Math.min(CONFIGURED_PREDICT, Math.floor(NUM_CTX * 0.55));
-    const KEEP_ALIVE = process.env.OLLAMA_KEEP_ALIVE || '10m';
-    const TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 180000;
-
-    // Reasoning models (<think>) require higher temperature (~0.6) to avoid endless thought loops
     const isReasoningModel = /(deepseek-r1|qwq|qwen3)/i.test(MODEL);
 
-    // Only free VRAM when switching to a different model
-    await this.ensureTargetModelReady(MODEL);
+    const NUM_CTX = Number(process.env.OLLAMA_NUM_CTX) || 6144;
+    const defaultPredict = isReasoningModel ? 3072 : 2048;
+    const CONFIGURED_PREDICT = Number(process.env.OLLAMA_NUM_PREDICT) || defaultPredict;
+    const NUM_PREDICT = Math.min(CONFIGURED_PREDICT, Math.floor(NUM_CTX * 0.55));
 
-    const activeSystemPrompt =
+    const baseSystemPrompt =
       typeof systemPrompt === 'string' && systemPrompt.trim()
         ? systemPrompt.trim()
         : DEFAULT_SYSTEM_PROMPT;
 
-    const systemTokens = this.estimateTokens(activeSystemPrompt);
-    const maxHistoryTokens = Math.max(512, NUM_CTX - NUM_PREDICT - systemTokens - 128);
-    const boundedHistory = this.fitHistoryToBudget(messagesHistory, maxHistoryTokens);
+    const baseSystemTokens = this.estimateTokens(baseSystemPrompt);
+    const reservedAnchorTokens = 340;
+    const totalHistoryBudget = Math.max(512, NUM_CTX - NUM_PREDICT - baseSystemTokens - 128);
+
+    const selected = [];
+    let usedHistoryTokens = 0;
+
+    if (Array.isArray(messagesHistory) && messagesHistory.length > 0) {
+      // Reserve space for memory anchor only if we actually end up evicting older messages
+      const tentativeBudget = Math.max(400, totalHistoryBudget - reservedAnchorTokens);
+
+      for (let i = messagesHistory.length - 1; i >= 0; i--) {
+        const msg = messagesHistory[i];
+        const msgTokens = this.estimateTokens(msg.content);
+        const isLatestPrompt = i === messagesHistory.length - 1;
+        const allowedBudget = i === 0 ? totalHistoryBudget : tentativeBudget;
+
+        if (!isLatestPrompt && usedHistoryTokens + msgTokens > allowedBudget) {
+          break;
+        }
+
+        selected.unshift(msg);
+        usedHistoryTokens += msgTokens;
+      }
+    }
+
+    const totalMessages = Array.isArray(messagesHistory) ? messagesHistory.length : 0;
+    const activeMessages = selected.length;
+    const evictedCount = Math.max(0, totalMessages - activeMessages);
+    const evictedMessages = evictedCount > 0 ? messagesHistory.slice(0, evictedCount) : [];
+
+    const memoryAnchor =
+      evictedCount > 0 ? this.extractSessionMemoryAnchor(evictedMessages, reservedAnchorTokens) : '';
+
+    const finalSystemPrompt = memoryAnchor
+      ? `${baseSystemPrompt}\n\n[Memória consolidada de turnos anteriores desta mesma conversa (${evictedCount} mensagens mais antigas fora da janela imediata)]:\n${memoryAnchor}`
+      : baseSystemPrompt;
+
+    const finalSystemTokens = this.estimateTokens(finalSystemPrompt);
+    const estimatedPromptTokens = finalSystemTokens + usedHistoryTokens;
 
     const messagesPayload = [
-      { role: 'system', content: activeSystemPrompt },
-      ...boundedHistory
+      { role: 'system', content: finalSystemPrompt },
+      ...selected
     ];
+
+    return {
+      model: MODEL,
+      isReasoningModel,
+      numCtx: NUM_CTX,
+      numPredict: NUM_PREDICT,
+      maxHistoryTokens: totalHistoryBudget,
+      totalMessages,
+      activeMessages,
+      evictedMessagesCount: evictedCount,
+      memoryAnchorActive: Boolean(memoryAnchor),
+      estimatedPromptTokens,
+      messagesPayload
+    };
+  }
+
+  getSamplingOptions(contextPlan) {
+    return {
+      num_ctx: contextPlan.numCtx,
+      num_predict: contextPlan.numPredict,
+      temperature: contextPlan.isReasoningModel ? 0.6 : 0.3,
+      top_p: contextPlan.isReasoningModel ? 0.95 : 0.9,
+      min_p: 0.05,
+      repeat_penalty: contextPlan.isReasoningModel ? 1.05 : 1.1,
+      repeat_last_n: 128
+    };
+  }
+
+  /**
+   * 3. Non-streaming Ollama completion (kept for REST compatibility).
+   */
+  async getOllamaResponse(messagesHistory, selectedModel, systemPrompt) {
+    const OLLAMA_URL = this.getOllamaUrl();
+    const KEEP_ALIVE = process.env.OLLAMA_KEEP_ALIVE || '10m';
+    const TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 180000;
+
+    const plan = this.buildBoundedContext(messagesHistory, selectedModel, systemPrompt);
+    await this.ensureTargetModelReady(plan.model);
 
     let response;
     try {
@@ -144,19 +248,11 @@ class ChatService {
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(TIMEOUT_MS),
         body: JSON.stringify({
-          model: MODEL,
-          messages: messagesPayload,
+          model: plan.model,
+          messages: plan.messagesPayload,
           stream: false,
           keep_alive: KEEP_ALIVE,
-          options: {
-            num_ctx: NUM_CTX,
-            num_predict: NUM_PREDICT,
-            temperature: isReasoningModel ? 0.6 : 0.3,
-            top_p: isReasoningModel ? 0.95 : 0.9,
-            min_p: 0.05,
-            repeat_penalty: isReasoningModel ? 1.05 : 1.1,
-            repeat_last_n: 128
-          }
+          options: this.getSamplingOptions(plan)
         })
       });
     } catch (error) {
@@ -183,15 +279,36 @@ class ChatService {
       throw new Error('OLLAMA_EMPTY_RESPONSE');
     }
 
-    // Log inference telemetry for AI Engineering observability
-    const loadMs = data.load_duration ? (data.load_duration / 1e6).toFixed(0) : '0';
+    const loadMs = data.load_duration ? Math.round(data.load_duration / 1e6) : 0;
     const evalSec = data.eval_duration ? data.eval_duration / 1e9 : 0;
-    const tokPerSec = evalSec > 0 && data.eval_count ? (data.eval_count / evalSec).toFixed(2) : 'n/a';
+    const tokPerSec = evalSec > 0 && data.eval_count ? Number((data.eval_count / evalSec).toFixed(2)) : 0;
+
     console.log(
-      `[Ollama Telemetry] model=${MODEL} | stop=${data.done_reason ?? 'unknown'} | load=${loadMs}ms | prompt_tokens=${data.prompt_eval_count ?? 0}/${NUM_CTX} | completion_tokens=${data.eval_count ?? 0}/${NUM_PREDICT} | speed=${tokPerSec} tok/s`
+      `[Ollama Telemetry] model=${plan.model} | stop=${data.done_reason ?? 'unknown'} | load=${loadMs}ms | prompt_tokens=${data.prompt_eval_count ?? plan.estimatedPromptTokens}/${plan.numCtx} | completion_tokens=${data.eval_count ?? 0}/${plan.numPredict} | msgs=${plan.activeMessages}/${plan.totalMessages} | speed=${tokPerSec} tok/s`
     );
 
     return content;
+  }
+
+  deriveAutoTitle(rawUserContent) {
+    const attachmentMatch = rawUserContent.match(/<attachment\s+[^>]*name="([^"]+)"/i);
+    const cleanQuestion = this.stripAttachmentBodiesForPreview(rawUserContent)
+      .replace(/\[Documento anexado:[^\]]+\]/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const base = cleanQuestion || (attachmentMatch ? `Análise: ${attachmentMatch[1]}` : 'Nova Conversa');
+    return base.length > 44 ? `${base.slice(0, 41).trimEnd()}...` : base;
+  }
+
+  formatHistoryRows(historyRows) {
+    return historyRows.map((msg) => ({
+      role: msg.sender === 'assistant' ? 'assistant' : 'user',
+      content:
+        msg.sender === 'assistant'
+          ? msg.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+          : msg.content
+    }));
   }
 
   /**
@@ -211,7 +328,7 @@ class ChatService {
   }
 
   /**
-   * 5. Fetches metadata for a single chat verifying user ownership.
+   * 5. Fetches metadata + live context memory metrics for a single chat.
    */
   async getChatById(chatId, userId) {
     const chat = await db('chats')
@@ -229,7 +346,30 @@ class ChatService {
       throw new Error('CHAT_NOT_FOUND');
     }
 
-    return chat;
+    const history = await db('messages')
+      .select('sender', 'content')
+      .where({ chat_id: chatId })
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc');
+
+    const formatted = this.formatHistoryRows(history);
+    const plan = this.buildBoundedContext(formatted, undefined, undefined);
+
+    return {
+      ...chat,
+      contextStats: {
+        promptTokens: plan.estimatedPromptTokens,
+        completionTokens: 0,
+        numCtx: plan.numCtx,
+        numPredict: plan.numPredict,
+        maxHistoryTokens: plan.maxHistoryTokens,
+        totalMessages: plan.totalMessages,
+        activeMessages: plan.activeMessages,
+        evictedMessagesCount: plan.evictedMessagesCount,
+        memoryAnchorActive: plan.memoryAnchorActive,
+        tokPerSec: 0
+      }
+    };
   }
 
   /**
@@ -280,7 +420,213 @@ class ChatService {
   }
 
   /**
-   * 8. Requests Ollama completion first and atomically persists both messages only on success.
+   * 8. Real-time SSE Streaming completion with AbortSignal GPU cancellation & atomic persistence.
+   */
+  async streamMessage(chatId, userId, content, selectedModel, systemPrompt, { signal, onToken }) {
+    const chat = await db('chats')
+      .where({ id: chatId, user_id: userId })
+      .first();
+
+    if (!chat) {
+      throw new Error('CHAT_NOT_FOUND');
+    }
+
+    const trimmedContent = content.trim();
+
+    const history = await db('messages')
+      .select('sender', 'content')
+      .where({ chat_id: chatId })
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc');
+
+    const formattedMessages = [
+      ...this.formatHistoryRows(history),
+      { role: 'user', content: trimmedContent }
+    ];
+
+    const OLLAMA_URL = this.getOllamaUrl();
+    const KEEP_ALIVE = process.env.OLLAMA_KEEP_ALIVE || '10m';
+    const TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 180000;
+
+    const plan = this.buildBoundedContext(formattedMessages, selectedModel, systemPrompt);
+    await this.ensureTargetModelReady(plan.model);
+
+    const combinedSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
+      : AbortSignal.timeout(TIMEOUT_MS);
+
+    let response;
+    try {
+      response = await fetch(`${OLLAMA_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: combinedSignal,
+        body: JSON.stringify({
+          model: plan.model,
+          messages: plan.messagesPayload,
+          stream: true,
+          keep_alive: KEEP_ALIVE,
+          options: this.getSamplingOptions(plan)
+        })
+      });
+    } catch (error) {
+      if (signal && signal.aborted) {
+        return { stoppedByUser: true, message: null, telemetry: null, updatedTitle: null };
+      }
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+        throw new Error('OLLAMA_TIMEOUT');
+      }
+      throw new Error('OLLAMA_UNAVAILABLE');
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '');
+      console.error(`Ollama stream HTTP ${response.status}:`, errorBody);
+      if (response.status === 404) {
+        throw new Error('OLLAMA_MODEL_NOT_FOUND');
+      }
+      throw new Error('OLLAMA_BAD_RESPONSE');
+    }
+
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullContent = '';
+    let finalMeta = {};
+    let stoppedByUser = false;
+
+    try {
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmedLine = line.trim();
+          if (!trimmedLine) continue;
+
+          const parsed = JSON.parse(trimmedLine);
+          if (parsed.error) {
+            throw new Error('OLLAMA_BAD_RESPONSE');
+          }
+
+          if (parsed.message?.content) {
+            fullContent += parsed.message.content;
+            onToken(parsed.message.content);
+          }
+
+          if (parsed.done) {
+            finalMeta = parsed;
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        const parsed = JSON.parse(buffer.trim());
+        if (parsed.message?.content) {
+          fullContent += parsed.message.content;
+          onToken(parsed.message.content);
+        }
+        if (parsed.done) {
+          finalMeta = parsed;
+        }
+      }
+    } catch (streamErr) {
+      if (signal && signal.aborted) {
+        stoppedByUser = true;
+      } else if (streamErr.name === 'TimeoutError') {
+        throw new Error('OLLAMA_TIMEOUT');
+      } else {
+        throw streamErr;
+      }
+    }
+
+    if (!fullContent.trim()) {
+      if (stoppedByUser) {
+        return { stoppedByUser: true, message: null, telemetry: null, updatedTitle: null };
+      }
+      throw new Error('OLLAMA_EMPTY_RESPONSE');
+    }
+
+    const shouldAutoTitle =
+      history.length === 0 && (!chat.title || chat.title === 'New Chat' || chat.title === 'Novo Chat');
+    const updatedTitle = shouldAutoTitle ? this.deriveAutoTitle(trimmedContent) : null;
+
+    const savedAssistantMessage = await db.transaction(async (trx) => {
+      await trx('messages').insert({
+        chat_id: chatId,
+        sender: 'user',
+        content: trimmedContent
+      });
+
+      const [assistantMessageId] = await trx('messages').insert({
+        chat_id: chatId,
+        sender: 'assistant',
+        content: fullContent
+      });
+
+      const chatUpdatePayload = { updated_at: trx.fn.now() };
+      if (updatedTitle) {
+        chatUpdatePayload.title = updatedTitle;
+      }
+
+      await trx('chats')
+        .where({ id: chatId, user_id: userId })
+        .update(chatUpdatePayload);
+
+      return trx('messages')
+        .select(
+          'id',
+          'chat_id as chatId',
+          'sender',
+          'content',
+          'created_at as createdAt'
+        )
+        .where({ id: assistantMessageId })
+        .first();
+    });
+
+    const loadMs = finalMeta.load_duration ? Math.round(finalMeta.load_duration / 1e6) : 0;
+    const evalSec = finalMeta.eval_duration ? finalMeta.eval_duration / 1e9 : 0;
+    const tokPerSec =
+      evalSec > 0 && finalMeta.eval_count
+        ? Number((finalMeta.eval_count / evalSec).toFixed(2))
+        : 0;
+
+    const promptTokens = finalMeta.prompt_eval_count ?? plan.estimatedPromptTokens;
+    const completionTokens = finalMeta.eval_count ?? this.estimateTokens(fullContent);
+
+    // Total messages in DB is now previous history + 2 (user + assistant)
+    const updatedTotalMessages = plan.totalMessages + 1;
+    const updatedActiveMessages = Math.min(updatedTotalMessages, plan.activeMessages + 1);
+
+    const telemetry = {
+      promptTokens,
+      completionTokens,
+      numCtx: plan.numCtx,
+      numPredict: plan.numPredict,
+      maxHistoryTokens: plan.maxHistoryTokens,
+      totalMessages: updatedTotalMessages,
+      activeMessages: updatedActiveMessages,
+      evictedMessagesCount: plan.evictedMessagesCount,
+      memoryAnchorActive: plan.memoryAnchorActive,
+      tokPerSec,
+      loadMs
+    };
+
+    console.log(
+      `[Ollama Stream] model=${plan.model} | stop=${stoppedByUser ? 'aborted_by_user' : (finalMeta.done_reason ?? 'stop')} | load=${loadMs}ms | prompt=${promptTokens}/${plan.numCtx} | gen=${completionTokens}/${plan.numPredict} | msgs=${updatedActiveMessages}/${updatedTotalMessages} | anchor=${plan.memoryAnchorActive} | speed=${tokPerSec} tok/s`
+    );
+
+    return {
+      stoppedByUser,
+      message: savedAssistantMessage,
+      telemetry,
+      updatedTitle
+    };
+  }
+
+  /**
+   * 9. Non-streaming sendMessage (kept for REST clients).
    */
   async sendMessage(chatId, userId, content, selectedModel, systemPrompt) {
     const chat = await db('chats')
@@ -293,7 +639,6 @@ class ChatService {
 
     const trimmedContent = content.trim();
 
-    // 1. Fetch existing context history without writing tentative data yet
     const history = await db('messages')
       .select('sender', 'content')
       .where({ chat_id: chatId })
@@ -301,24 +646,16 @@ class ChatService {
       .orderBy('id', 'asc');
 
     const formattedMessages = [
-      ...history.map((msg) => ({
-        role: msg.sender === 'assistant' ? 'assistant' : 'user',
-        content:
-          msg.sender === 'assistant'
-            ? msg.content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
-            : msg.content
-      })),
+      ...this.formatHistoryRows(history),
       { role: 'user', content: trimmedContent }
     ];
 
-    // 2. Request LLM completion (throws typed errors if Ollama fails — zero DB pollution)
     const assistantContent = await this.getOllamaResponse(
       formattedMessages,
       selectedModel,
       systemPrompt
     );
 
-    // 3. Persist user turn + assistant turn + chat activity timestamp atomically
     return db.transaction(async (trx) => {
       await trx('messages').insert({
         chat_id: chatId,
@@ -350,7 +687,7 @@ class ChatService {
   }
 
   /**
-   * 8. Deletes a chat session and all associated messages.
+   * 10. Deletes a chat session and all associated messages.
    */
   async deleteChat(chatId, userId) {
     return db.transaction(async (trx) => {
@@ -375,7 +712,7 @@ class ChatService {
   }
 
   /**
-   * 10. Updates the title of an existing chat.
+   * 11. Updates the title of an existing chat.
    */
   async updateChatTitle(chatId, userId, title) {
     const chat = await db('chats')

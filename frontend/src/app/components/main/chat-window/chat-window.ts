@@ -4,7 +4,9 @@ import {
   OnDestroy,
   inject,
   signal,
+  computed,
   effect,
+  HostListener,
   ViewChild,
   ElementRef,
   AfterViewChecked,
@@ -16,15 +18,25 @@ import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import {
   ChatWindowService,
+  ContextTelemetry,
+  ExtractedDocument,
   Message,
   OllamaModel
 } from '../../../services/chat/window/chat-window';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
+import { MarkdownPipe } from '../../../pipes/markdown.pipe';
+
+export interface MessageAttachmentView {
+  name: string;
+  type: string;
+  meta: string;
+  body: string;
+}
 
 @Component({
   selector: 'app-chat-window',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, MarkdownPipe],
   templateUrl: './chat-window.html',
   styleUrl: './chat-window.css'
 })
@@ -32,6 +44,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   @ViewChild('scrollContainer') private scrollContainer!: ElementRef<HTMLDivElement>;
   @ViewChild('messageInput') private messageInput!: ElementRef<HTMLTextAreaElement>;
   @ViewChild('titleInput') private titleInput!: ElementRef<HTMLInputElement>;
+  @ViewChild('filePicker') private filePicker!: ElementRef<HTMLInputElement>;
 
   private platformId = inject(PLATFORM_ID);
   private route = inject(ActivatedRoute);
@@ -39,6 +52,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   private chatWindowService = inject(ChatWindowService);
   private chatLayoutService = inject(ChatLayoutService);
   private routeSubscription!: Subscription;
+  private streamAbortController: AbortController | null = null;
 
   // Sinais de Estado
   activeChatId = signal<string | null>(null);
@@ -52,6 +66,27 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   selectedModel = signal<string>('qwen2.5-coder:7b');
   ollamaOnline = signal<boolean>(true);
 
+  // Sinais de Contexto / Memória
+  contextTelemetry = signal<ContextTelemetry>({
+    promptTokens: 0,
+    completionTokens: 0,
+    numCtx: 6144,
+    numPredict: 2048,
+    maxHistoryTokens: 3600,
+    totalMessages: 0,
+    activeMessages: 0,
+    evictedMessagesCount: 0,
+    memoryAnchorActive: false,
+    tokPerSec: 0
+  });
+  showContextPopover = signal<boolean>(false);
+
+  // Sinais do Menu '+' e Anexos de Documentos
+  isPlusMenuOpen = signal<boolean>(false);
+  fileAcceptFilter = signal<string>('.docx,.pdf,.txt,.md,.xlsx,.xls,.csv,.tsv,.ods,.json');
+  pendingAttachments = signal<ExtractedDocument[]>([]);
+  isExtractingDoc = signal<boolean>(false);
+
   // Sinais de Título
   chatTitle = signal<string>('New Chat');
   isEditingTitle = signal<boolean>(false);
@@ -59,6 +94,18 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   // Binding do Input
   userPrompt = '';
   private shouldScrollToBottom = false;
+
+  // Cálculo em tempo real somando os documentos anexados na fila
+  pendingAttachmentTokens = computed(() =>
+    this.pendingAttachments().reduce((acc, doc) => acc + doc.estimatedTokens, 0)
+  );
+
+  effectiveContextPercent = computed(() => {
+    const stats = this.contextTelemetry();
+    const totalUsed = stats.promptTokens + stats.completionTokens + this.pendingAttachmentTokens();
+    if (!stats.numCtx) return 0;
+    return Math.min(100, Math.round((totalUsed / stats.numCtx) * 100));
+  });
 
   constructor() {
     effect(() => {
@@ -76,19 +123,35 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     });
   }
 
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    if (!target.closest('.plus-menu-wrapper')) {
+      this.isPlusMenuOpen.set(false);
+    }
+    if (!target.closest('.context-meter-wrapper')) {
+      this.showContextPopover.set(false);
+    }
+  }
+
   ngOnInit(): void {
     if (isPlatformBrowser(this.platformId)) {
       this.fetchInstalledModels();
     }
 
     this.routeSubscription = this.route.paramMap.subscribe((params) => {
+      this.cancelActiveStream();
       const id = params.get('id');
       this.activeChatId.set(id);
       this.errorBanner.set(null);
       this.isEditingTitle.set(false);
+      this.pendingAttachments.set([]);
+      this.isPlusMenuOpen.set(false);
 
       if (id && isPlatformBrowser(this.platformId)) {
-        this.syncTitleIfMissing(id);
+        this.loadChatMetadata(id);
         this.loadMessages(id);
       } else {
         this.messages.set([]);
@@ -97,17 +160,19 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     });
   }
 
-  private syncTitleIfMissing(chatId: string): void {
+  private loadChatMetadata(chatId: string): void {
     const existing = this.chatLayoutService.chats().find((c) => c.id === chatId);
     if (existing) {
       this.chatTitle.set(existing.title || 'New Chat');
-      return;
     }
 
     this.chatWindowService.getChatDetails(chatId).subscribe({
       next: (chat) => {
         if (this.activeChatId() === chatId) {
           this.chatTitle.set(chat.title || 'New Chat');
+          if (chat.contextStats) {
+            this.contextTelemetry.set(chat.contextStats);
+          }
         }
       },
       error: (err: Error & { status?: number }) => {
@@ -138,13 +203,143 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     this.errorBanner.set(null);
   }
 
+  toggleContextPopover(event: MouseEvent): void {
+    event.stopPropagation();
+    this.showContextPopover.update((v) => !v);
+  }
+
+  togglePlusMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    if (this.isSending()) return;
+    this.isPlusMenuOpen.update((v) => !v);
+  }
+
+  triggerFileSelect(category: 'docs' | 'sheets' | 'code'): void {
+    this.isPlusMenuOpen.set(false);
+
+    if (category === 'docs') {
+      this.fileAcceptFilter.set('.docx,.pdf,.txt,.md,.markdown');
+    } else if (category === 'sheets') {
+      this.fileAcceptFilter.set('.xlsx,.xls,.csv,.tsv,.ods,.json');
+    } else {
+      this.fileAcceptFilter.set(
+        '.ts,.tsx,.js,.jsx,.py,.sql,.java,.c,.cpp,.go,.rs,.html,.css,.yaml,.yml,.xml,.sh,.log,.txt'
+      );
+    }
+
+    setTimeout(() => {
+      if (this.filePicker?.nativeElement) {
+        this.filePicker.nativeElement.value = '';
+        this.filePicker.nativeElement.click();
+      }
+    });
+  }
+
+  onFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+
+    const files = Array.from(input.files);
+    this.errorBanner.set(null);
+    this.isExtractingDoc.set(true);
+
+    let remaining = files.length;
+    for (const file of files) {
+      this.chatWindowService.extractDocument(file).subscribe({
+        next: (extracted) => {
+          this.pendingAttachments.update((list) => [
+            ...list.filter((d) => d.fileName !== extracted.fileName),
+            extracted
+          ]);
+          remaining--;
+          if (remaining === 0) {
+            this.isExtractingDoc.set(false);
+          }
+        },
+        error: (err: Error) => {
+          this.errorBanner.set(err.message || `Falha ao ler o arquivo "${file.name}".`);
+          remaining--;
+          if (remaining === 0) {
+            this.isExtractingDoc.set(false);
+          }
+        }
+      });
+    }
+  }
+
+  removePendingAttachment(fileName: string): void {
+    this.pendingAttachments.update((list) => list.filter((d) => d.fileName !== fileName));
+  }
+
+  /**
+   * Extrai blocos <think> fechados OU ainda abertos durante streaming em tempo real.
+   */
   extractThinking(content: string): string | null {
-    const match = content.match(/<think>([\s\S]*?)<\/think>/i);
-    return match ? match[1].trim() : null;
+    const closedMatch = content.match(/<think>([\s\S]*?)<\/think>/i);
+    if (closedMatch) {
+      return closedMatch[1].trim() || null;
+    }
+
+    const openMatch = content.match(/<think>([\s\S]*)$/i);
+    if (openMatch) {
+      return openMatch[1].trim() || 'Raciocinando...';
+    }
+
+    return null;
+  }
+
+  isThinkingInProgress(content: string): boolean {
+    return /<think>/i.test(content) && !/<\/think>/i.test(content);
   }
 
   cleanContent(content: string): string {
-    return content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const withoutClosed = content.replace(/<think>[\s\S]*?<\/think>/gi, '');
+    // Se ainda está dentro de um <think> aberto durante o stream, aguarda fechar para exibir a resposta final
+    return withoutClosed.replace(/<think>[\s\S]*$/gi, '').trim();
+  }
+
+  extractAttachments(content: string): MessageAttachmentView[] {
+    const results: MessageAttachmentView[] = [];
+    const regex = /<attachment\s+([^>]*)>([\s\S]*?)<\/attachment>/gi;
+    let match: RegExpExecArray | null;
+
+    while ((match = regex.exec(content)) !== null) {
+      const attrs = match[1] || '';
+      const body = (match[2] || '').trim();
+      const name = attrs.match(/name="([^"]+)"/i)?.[1] || 'documento';
+      const type = attrs.match(/type="([^"]+)"/i)?.[1] || 'text';
+      const meta = attrs.match(/meta="([^"]+)"/i)?.[1] || '';
+      results.push({ name, type, meta, body });
+    }
+
+    return results;
+  }
+
+  stripAttachments(content: string): string {
+    return content.replace(/<attachment\s+[^>]*>[\s\S]*?<\/attachment>/gi, '').trim();
+  }
+
+  onMessagesClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    const copyBtn = target.closest('.md-copy-btn') as HTMLButtonElement | null;
+    if (!copyBtn) return;
+
+    const encoded = copyBtn.getAttribute('data-code') || '';
+    try {
+      const binary = atob(encoded);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      const decoded = new TextDecoder('utf-8').decode(bytes);
+      navigator.clipboard.writeText(decoded);
+      const originalLabel = copyBtn.textContent;
+      copyBtn.textContent = 'Copiado!';
+      setTimeout(() => {
+        copyBtn.textContent = originalLabel || 'Copiar';
+      }, 1500);
+    } catch (err) {
+      console.error('Copy code failed:', err);
+    }
   }
 
   ngAfterViewChecked(): void {
@@ -155,9 +350,21 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   ngOnDestroy(): void {
+    this.cancelActiveStream();
     if (this.routeSubscription) {
       this.routeSubscription.unsubscribe();
     }
+  }
+
+  private cancelActiveStream(): void {
+    if (this.streamAbortController) {
+      this.streamAbortController.abort();
+      this.streamAbortController = null;
+    }
+  }
+
+  stopGeneration(): void {
+    this.cancelActiveStream();
   }
 
   enableTitleEdit(): void {
@@ -233,24 +440,63 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     });
   }
 
+  canSend(): boolean {
+    return (
+      !this.isSending() &&
+      !this.isExtractingDoc() &&
+      (Boolean(this.userPrompt.trim()) || this.pendingAttachments().length > 0)
+    );
+  }
+
+  private buildPayloadWithAttachments(
+    rawQuestion: string,
+    attachments: ExtractedDocument[]
+  ): string {
+    if (attachments.length === 0) {
+      return rawQuestion;
+    }
+
+    const escapeAttr = (val: string) => val.replace(/"/g, "'");
+    const blocks = attachments.map(
+      (doc) =>
+        `<attachment name="${escapeAttr(doc.fileName)}" type="${escapeAttr(doc.fileType)}" meta="${escapeAttr(doc.summaryMeta)}">\n${doc.extractedText}\n</attachment>`
+    );
+
+    const question =
+      rawQuestion || 'Analise o(s) documento(s) anexado(s) acima e destaque os pontos principais.';
+
+    return `${blocks.join('\n\n')}\n\n${question}`;
+  }
+
   handleSendMessage(): void {
-    const content = this.userPrompt.trim();
+    const rawQuestion = this.userPrompt.trim();
+    const attachmentsSnapshot = [...this.pendingAttachments()];
     const chatId = this.activeChatId();
 
-    if (!content || !chatId || this.isSending()) {
+    if ((!rawQuestion && attachmentsSnapshot.length === 0) || !chatId || this.isSending()) {
       return;
     }
 
     this.errorBanner.set(null);
+    this.isPlusMenuOpen.set(false);
+
+    const composedContent = this.buildPayloadWithAttachments(rawQuestion, attachmentsSnapshot);
 
     const userMessage: Message = {
       chatId,
       sender: 'user',
-      content
+      content: composedContent
     };
 
-    this.messages.update((list) => [...list, userMessage]);
+    const streamingAssistantMessage: Message = {
+      chatId,
+      sender: 'assistant',
+      content: ''
+    };
+
+    this.messages.update((list) => [...list, userMessage, streamingAssistantMessage]);
     this.userPrompt = '';
+    this.pendingAttachments.set([]);
     this.isSending.set(true);
     this.shouldScrollToBottom = true;
 
@@ -258,28 +504,81 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
       this.messageInput.nativeElement.style.height = 'auto';
     }
 
-    this.chatWindowService
-      .sendMessage({
+    const abortController = new AbortController();
+    this.streamAbortController = abortController;
+
+    this.chatWindowService.streamMessage(
+      {
         chatId,
-        content,
+        content: composedContent,
         model: this.selectedModel()
-      })
-      .subscribe({
-        next: (assistantMessage) => {
+      },
+      {
+        signal: abortController.signal,
+        onToken: (tokenChunk) => {
           this.ollamaOnline.set(true);
-          this.messages.update((list) => [...list, assistantMessage]);
-          this.chatLayoutService.touchChatInState(chatId);
-          this.isSending.set(false);
+          this.messages.update((list) => {
+            const copy = [...list];
+            const idx = copy.indexOf(streamingAssistantMessage);
+            if (idx !== -1) {
+              const updatedMsg: Message = {
+                ...copy[idx],
+                content: copy[idx].content + tokenChunk
+              };
+              copy[idx] = updatedMsg;
+              streamingAssistantMessage.content = updatedMsg.content;
+            }
+            return copy;
+          });
           this.shouldScrollToBottom = true;
         },
-        error: (err: Error & { status?: number }) => {
+        onDone: ({ stoppedByUser, message, telemetry, updatedTitle }) => {
+          this.streamAbortController = null;
           this.isSending.set(false);
 
-          // Rollback unsaved optimistic message and restore user prompt
-          this.messages.update((list) => list.filter((m) => m !== userMessage));
+          // Se parou antes de gerar qualquer token, desfaz o turno vazio e devolve o prompt
+          if (stoppedByUser && !streamingAssistantMessage.content.trim()) {
+            this.messages.update((list) =>
+              list.filter((m) => m !== userMessage && m !== streamingAssistantMessage)
+            );
+            this.userPrompt = rawQuestion;
+            this.pendingAttachments.set(attachmentsSnapshot);
+            return;
+          }
+
+          if (message) {
+            this.messages.update((list) =>
+              list.map((m) => (m === streamingAssistantMessage ? message : m))
+            );
+          }
+
+          if (telemetry) {
+            this.contextTelemetry.set(telemetry);
+          }
+
+          if (updatedTitle) {
+            this.chatTitle.set(updatedTitle);
+            this.chatLayoutService.updateChatTitleInState(chatId, updatedTitle);
+          }
+
+          this.chatLayoutService.touchChatInState(chatId);
+          this.shouldScrollToBottom = true;
+        },
+        onError: (err) => {
+          this.streamAbortController = null;
+          this.isSending.set(false);
+
+          // Rollback das bolhas não persistidas e restauração integral de prompt + anexos
+          this.messages.update((list) =>
+            list.filter((m) => m !== userMessage && m !== streamingAssistantMessage)
+          );
+
           if (!this.userPrompt.trim()) {
-            this.userPrompt = content;
+            this.userPrompt = rawQuestion;
             setTimeout(() => this.adjustTextareaHeight());
+          }
+          if (this.pendingAttachments().length === 0 && attachmentsSnapshot.length > 0) {
+            this.pendingAttachments.set(attachmentsSnapshot);
           }
 
           if (err.status === 503) {
@@ -288,7 +587,8 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
 
           this.errorBanner.set(err.message || 'Could not send message. Please try again.');
         }
-      });
+      }
+    );
   }
 
   private scrollToBottom(): void {
