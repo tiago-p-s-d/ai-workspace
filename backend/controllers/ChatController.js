@@ -1,6 +1,7 @@
 const chatService = require('../services/ChatService');
 const documentService = require('../services/DocumentService');
 const ragService = require('../services/RagService');
+const memoryService = require('../services/MemoryService');
 
 /**
  * Controller handling HTTP requests related to chats, streaming messages, and document extraction.
@@ -127,17 +128,26 @@ class ChatController {
         console.warn('[RAG] Falha ao indexar documento (seguindo com anexo inline):', ragErr.message);
       }
 
+      if (ragInfo.indexed && !ragInfo.deduplicated && ragInfo.scope === 'global') {
+        memoryService.enqueueDocumentProfileExtraction({
+          userId,
+          documentId: ragInfo.documentId,
+          fileName: extracted.fileName,
+          rawText: extracted.rawText
+        });
+      }
+
       let inlineText = extracted.extractedText;
       let inlineTokens = extracted.estimatedTokens;
       let summaryMeta = extracted.summaryMeta;
 
       if (ragInfo.indexed && extracted.rawText.length > 4000) {
         const preview = extracted.rawText.slice(0, 1400).trimEnd();
-        inlineText = `[Documento indexado no RAG (id=${ragInfo.documentId}, ${ragInfo.chunkCount} chunks). Trecho inicial:]\n${preview}\n\n[... Conteúdo completo disponível automaticamente via busca semântica RAG ...]`;
+        inlineText = `[Document indexed in RAG (id=${ragInfo.documentId}, ${ragInfo.chunkCount} chunks). Initial excerpt:]\n${preview}\n\n[... Full content available automatically via RAG semantic search ...]`;
         inlineTokens = documentService.estimateTokens(inlineText);
-        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} chunks RAG`;
+        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} RAG chunks`;
       } else if (ragInfo.indexed) {
-        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} chunks RAG`;
+        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} RAG chunks`;
       }
 
       return res.status(200).json({
