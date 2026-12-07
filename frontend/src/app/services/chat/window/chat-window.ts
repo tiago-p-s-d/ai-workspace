@@ -43,6 +43,7 @@ export interface ContextTelemetry {
   activeMessages: number;
   evictedMessagesCount: number;
   memoryAnchorActive: boolean;
+  userMemoriesUsed?: number;
   ragChunksUsed?: number;
   ragSources?: RagSourceRef[];
   tokPerSec: number;

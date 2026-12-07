@@ -33,7 +33,7 @@ test('extractDocument extrai planilhas .xlsx com nome da aba e colunas', async (
   });
 
   assert.equal(res.fileType, 'spreadsheet');
-  assert.ok(res.summaryMeta.includes('1 aba(s)'));
+  assert.ok(res.summaryMeta.includes('1 sheet(s)'));
   assert.ok(res.extractedText.includes('### Aba: Vendas'));
   assert.ok(res.extractedText.includes('Produto | Valor'));
   assert.ok(res.extractedText.includes('Notebook | 4500'));
@@ -72,7 +72,7 @@ test('extractDocument trunca preview inline quando excede MAX_DOC_CHARS mas pres
     assert.equal(res.fileType, 'markdown');
     assert.equal(res.truncated, true);
     assert.equal(res.rawText.length, 250);
-    assert.ok(res.extractedText.includes('Conteúdo truncado em 100 caracteres'));
+    assert.ok(res.extractedText.includes('Content truncated at 100 characters'));
   } finally {
     if (prev === undefined) delete process.env.MAX_DOC_CHARS;
     else process.env.MAX_DOC_CHARS = prev;

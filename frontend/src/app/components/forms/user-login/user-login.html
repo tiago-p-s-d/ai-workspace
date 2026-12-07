@@ -1,27 +1,27 @@
-<div class="main-wrapper">
-  <div class="form-window">
-    <h3 class="title">Login</h3>
+<div class="ai-auth-wrapper d-flex align-items-center justify-content-center">
+  <div class="ai-auth-card">
+    <h3 class="ai-auth-title text-center">Login</h3>
 
     @if (errorMessage()) {
-      <div class="form-alert error">{{ errorMessage() }}</div>
+      <div class="ai-error-banner rounded mb-3 text-center">{{ errorMessage() }}</div>
     }
-    
+
     <form [formGroup]="loginForm" (ngSubmit)="onLogin()">
-      <div class="field-group">
+      <div class="ai-auth-field mb-3">
         <label for="email">Email Address</label>
         <input formControlName="email" type="email" id="email" placeholder="name@example.com">
       </div>
 
-      <div class="field-group">
+      <div class="ai-auth-field mb-4">
         <label for="password">Password</label>
         <input formControlName="password" type="password" id="password" placeholder="Enter your password">
       </div>
 
-      <button type="submit" [disabled]="loginForm.invalid || isSubmitting()">
+      <button type="submit" class="ai-auth-submit" [disabled]="loginForm.invalid || isSubmitting()">
         {{ isSubmitting() ? 'Signing in...' : 'Sign In' }}
       </button>
 
-      <a routerLink="/create-user" class="forgot-link">Don't have an account? Create one</a>
+      <a routerLink="/create-user" class="auth-link d-block text-center mt-3">Don't have an account? Create one</a>
     </form>
   </div>
 </div>

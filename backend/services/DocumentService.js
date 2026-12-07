@@ -55,22 +55,22 @@ class DocumentService {
       const result = await mammoth.extractRawText({ buffer });
       rawText = (result.value || '').trim();
       const paragraphs = rawText ? rawText.split(/\n+/).filter(Boolean).length : 0;
-      summaryMeta = `Word • ${paragraphs} parágrafo(s)`;
+      summaryMeta = `Word • ${paragraphs} paragraph(s)`;
     } else if (SPREADSHEET_EXTENSIONS.has(ext)) {
       fileType = 'spreadsheet';
       const parsed = this.extractSpreadsheet(buffer);
       rawText = parsed.text;
-      summaryMeta = `Planilha • ${parsed.sheetCount} aba(s) • ${parsed.rowCount} linha(s)`;
+      summaryMeta = `Spreadsheet • ${parsed.sheetCount} sheet(s) • ${parsed.rowCount} row(s)`;
     } else if (ext === '.pdf') {
       fileType = 'pdf';
       const parsed = await this.extractPdf(buffer);
       rawText = parsed.text;
-      summaryMeta = `PDF • ${parsed.pageCount} página(s)`;
+      summaryMeta = `PDF • ${parsed.pageCount} page(s)`;
     } else if (TEXT_EXTENSIONS.has(ext) || this.looksLikePlainText(buffer)) {
       fileType = ext === '.md' || ext === '.markdown' ? 'markdown' : 'text';
       rawText = buffer.toString('utf8').replace(/\r\n/g, '\n').trim();
       const lines = rawText ? rawText.split('\n').length : 0;
-      summaryMeta = `Texto • ${lines} linha(s)`;
+      summaryMeta = `Text • ${lines} line(s)`;
     } else {
       throw new Error('UNSUPPORTED_DOCUMENT_TYPE');
     }
@@ -107,7 +107,7 @@ class DocumentService {
       truncated = true;
       finalContent =
         finalContent.slice(0, maxChars).trimEnd() +
-        `\n\n[... Conteúdo truncado em ${maxChars} caracteres para caber na janela de contexto do modelo local ...]`;
+        `\n\n[... Content truncated at ${maxChars} characters to fit the local model context window ...]`;
     }
 
     const estimatedTokens = this.estimateTokens(finalContent);
@@ -116,7 +116,7 @@ class DocumentService {
       fileName: raw.fileName,
       fileType: raw.fileType,
       baseSummaryMeta: raw.baseSummaryMeta,
-      summaryMeta: `${raw.baseSummaryMeta} • ~${estimatedTokens} tok${truncated ? ' (truncado)' : ''}`,
+      summaryMeta: `${raw.baseSummaryMeta} • ~${estimatedTokens} tok${truncated ? ' (truncated)' : ''}`,
       charCount: finalContent.length,
       originalCharCount: raw.originalCharCount,
       estimatedTokens,

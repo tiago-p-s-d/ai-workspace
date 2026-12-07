@@ -1,0 +1,230 @@
+.pending-attachments-bar {
+  max-width: 820px;
+  margin: 0 auto 0.65rem auto;
+}
+
+.home-attachments {
+  width: 100%;
+  margin: 0;
+}
+
+.attachment-chip {
+  background: var(--ai-bg-elevated);
+  border: 1px solid var(--ai-border-strong);
+  border-radius: 10px;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+  color: #e5e7eb;
+  max-width: 280px;
+}
+
+.attachment-chip.truncated {
+  border-color: #b45309;
+}
+
+.attachment-chip i {
+  font-size: 1rem;
+  color: var(--ai-accent);
+}
+
+.chip-meta {
+  min-width: 0;
+}
+
+.chip-name {
+  font-weight: 600;
+  color: var(--ai-text);
+}
+
+.chip-sub {
+  font-size: 0.7rem;
+  color: var(--ai-text-muted);
+}
+
+.chip-scope-btn {
+  background: var(--ai-bg-popover);
+  border: 1px solid #3f3f4e;
+  color: var(--ai-text-muted);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-scope-btn.global {
+  border-color: rgba(137, 180, 250, 0.55);
+  color: var(--ai-blue);
+  background: rgba(137, 180, 250, 0.12);
+}
+
+.chip-remove {
+  background: transparent;
+  border: none;
+  color: var(--ai-text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+}
+
+.chip-remove:hover {
+  color: var(--ai-red);
+}
+
+.home-composer {
+  width: 100%;
+  background-color: var(--ai-bg-surface);
+  border: 1px solid #30303a;
+  border-radius: 18px;
+  padding: 0.9rem 1rem 0.75rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.home-composer:focus-within {
+  border-color: var(--ai-accent);
+  box-shadow: 0 0 0 2px rgba(232, 220, 197, 0.12);
+}
+
+.home-composer textarea,
+.input-wrapper textarea {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--ai-text);
+  font-family: inherit;
+  font-size: 0.96rem;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  max-height: 180px;
+}
+
+.home-composer textarea::placeholder,
+.input-wrapper textarea::placeholder {
+  color: #6b7280;
+}
+
+.input-form {
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.input-wrapper {
+  background-color: var(--ai-bg-surface);
+  border: 1px solid #33333b;
+  border-radius: 14px;
+  padding: 0.55rem 0.7rem;
+  transition: border-color 0.2s;
+}
+
+.input-wrapper:focus-within {
+  border-color: var(--ai-accent);
+}
+
+.btn-plus {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #3c3c46;
+  background: #25252d;
+  color: var(--ai-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s, transform 0.15s;
+}
+
+.btn-plus:hover:not(:disabled),
+.btn-plus.open {
+  background: #32323d;
+  border-color: var(--ai-accent);
+}
+
+.btn-plus.open {
+  transform: rotate(45deg);
+}
+
+.plus-popover-menu {
+  bottom: calc(100% + 12px);
+  left: 0;
+  width: 280px;
+}
+
+.home-plus-popover {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+
+.plus-menu-header {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ai-text-muted);
+  padding: 0.35rem 0.55rem;
+  font-weight: 600;
+}
+
+.plus-menu-item {
+  padding: 0.55rem 0.65rem;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--ai-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.plus-menu-item:hover {
+  background: #2c2c38;
+}
+
+.plus-menu-item i {
+  font-size: 1.15rem;
+  color: var(--ai-accent);
+}
+
+.item-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.item-desc {
+  font-size: 0.72rem;
+  color: var(--ai-text-muted);
+}
+
+.btn-send,
+.btn-stop {
+  border: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s, transform 0.1s;
+}
+
+.btn-send {
+  background-color: var(--ai-accent);
+  color: var(--ai-accent-text);
+}
+
+.btn-send:hover:not(:disabled) {
+  background-color: var(--ai-accent-hover);
+  transform: scale(1.03);
+}
+
+.btn-send:disabled {
+  background-color: #3a3a42;
+  color: #6b7280;
+  cursor: not-allowed;
+}
+
+.btn-stop {
+  background-color: #ef4444;
+  color: #ffffff;
+}
+
+.btn-stop:hover:not(:disabled) {
+  background-color: #dc2626;
+}

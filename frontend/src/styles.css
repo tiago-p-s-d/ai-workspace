@@ -158,3 +158,199 @@
   color: #e8dcc5;
   font-weight: 600;
 }
+
+/* ============================================================================
+   AI Workspace Global Design Tokens & Reusable Utility Classes
+   ============================================================================ */
+:root {
+  --ai-bg-app: #121212;
+  --ai-bg-sidebar: #16161a;
+  --ai-bg-surface: #1e1e1e;
+  --ai-bg-elevated: #242429;
+  --ai-bg-input: #2a2a2e;
+  --ai-bg-popover: #1e1e26;
+  --ai-border: #2a2a32;
+  --ai-border-strong: #3a3a44;
+  --ai-text: #f3f3f3;
+  --ai-text-muted: #9ca3af;
+  --ai-accent: #e8dcc5;
+  --ai-accent-hover: #d8c8aa;
+  --ai-accent-text: #1c1b18;
+  --ai-green: #10b981;
+  --ai-green-soft: #a6e3a1;
+  --ai-blue: #89b4fa;
+  --ai-red: #f38ba8;
+  --ai-yellow: #f9e2af;
+}
+
+.ai-error-banner {
+  background-color: #3b1c22;
+  color: #f8b4bd;
+  padding: 0.7rem 1.25rem;
+  font-size: 0.88rem;
+  border-bottom: 1px solid #632833;
+}
+
+.ai-banner-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ai-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ai-green);
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+  flex-shrink: 0;
+}
+
+.ai-status-dot.offline {
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+}
+
+.ai-model-select {
+  background: var(--ai-bg-elevated);
+  color: #e5e7eb;
+  border: 1px solid var(--ai-border-strong);
+  border-radius: 8px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+  outline: none;
+  cursor: pointer;
+  max-width: 220px;
+}
+
+.ai-model-select:focus {
+  border-color: var(--ai-accent);
+}
+
+.ai-popover {
+  position: absolute;
+  background: var(--ai-bg-popover);
+  border: 1px solid #383846;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  z-index: 60;
+}
+
+.ai-icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ai-text-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.ai-icon-btn:hover {
+  background: #2f2f38;
+  color: var(--ai-text);
+}
+
+.ai-icon-btn.danger:hover {
+  background: rgba(243, 139, 168, 0.14);
+  color: var(--ai-red);
+}
+
+.ai-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #2e2e36;
+  border-top-color: var(--ai-accent);
+  border-radius: 50%;
+  animation: aiSpin 0.8s linear infinite;
+}
+
+.ai-mini-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #444452;
+  border-top-color: var(--ai-accent);
+  border-radius: 50%;
+  animation: aiSpin 0.8s linear infinite;
+  display: inline-block;
+}
+
+@keyframes aiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Shared Dark Auth Card Layout */
+.ai-auth-wrapper {
+  min-height: 100vh;
+  background-color: var(--ai-bg-app);
+  padding: 1.5rem;
+}
+
+.ai-auth-card {
+  width: 100%;
+  max-width: 400px;
+  background-color: var(--ai-bg-surface);
+  border: 1px solid #303036;
+  border-radius: 14px;
+  padding: 2rem;
+  color: var(--ai-text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.ai-auth-card .ai-auth-title {
+  margin-bottom: 1.5rem;
+  font-weight: 600;
+  color: var(--ai-accent);
+}
+
+.ai-auth-field label {
+  font-size: 0.85rem;
+  color: #c5c5cc;
+  margin-bottom: 0.4rem;
+  display: block;
+}
+
+.ai-auth-field input {
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  background-color: var(--ai-bg-input);
+  border: 1px solid #3d3d45;
+  border-radius: 8px;
+  color: var(--ai-text);
+  outline: none;
+  font-size: 0.92rem;
+}
+
+.ai-auth-field input:focus {
+  border-color: var(--ai-accent);
+}
+
+.ai-auth-submit {
+  width: 100%;
+  padding: 0.72rem;
+  background-color: var(--ai-accent);
+  color: var(--ai-accent-text);
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.ai-auth-submit:hover:not(:disabled) {
+  background-color: var(--ai-accent-hover);
+}
+
+.ai-auth-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

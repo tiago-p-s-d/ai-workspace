@@ -3,17 +3,20 @@ import { isPlatformBrowser } from '@angular/common';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
 import { UserService } from '../../../services/user/user.service';
+import { MemoryService } from '../../../services/memory/memory.service';
+import { MemoryDrawer } from '../memory-drawer/memory-drawer';
 
 @Component({
   selector: 'app-chat-layout',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, MemoryDrawer],
   templateUrl: './chat-layout.html',
   styleUrl: './chat-layout.css'
 })
 export class ChatLayout implements OnInit {
   private platformId = inject(PLATFORM_ID);
   protected layoutService = inject(ChatLayoutService);
+  protected memoryService = inject(MemoryService);
   private userService = inject(UserService);
   private router = inject(Router);
 
@@ -26,6 +29,7 @@ export class ChatLayout implements OnInit {
     if (isPlatformBrowser(this.platformId)) {
       this.userEmail = this.userService.getUserEmail();
       this.fetchHistory();
+      this.memoryService.loadMemories().subscribe({ error: () => {} });
     }
   }
 
@@ -42,6 +46,7 @@ export class ChatLayout implements OnInit {
   handleLogout(): void {
     this.userService.logout();
     this.layoutService.clearState();
+    this.memoryService.clearState();
     this.router.navigate(['/login']);
   }
 

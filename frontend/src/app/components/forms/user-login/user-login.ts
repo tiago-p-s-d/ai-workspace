@@ -3,6 +3,7 @@ import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { UserService } from '../../../services/user/user.service';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
+import { MemoryService } from '../../../services/memory/memory.service';
 
 @Component({
   selector: 'app-user-login',
@@ -14,6 +15,7 @@ export class UserLogin {
   private fb = inject(FormBuilder);
   private userService = inject(UserService);
   private chatLayoutService = inject(ChatLayoutService);
+  private memoryService = inject(MemoryService);
   private router = inject(Router);
 
   errorMessage = signal<string | null>(null);
@@ -39,6 +41,7 @@ export class UserLogin {
     this.userService.login(this.loginForm.value).subscribe({
       next: () => {
         this.chatLayoutService.clearState();
+        this.memoryService.clearState();
         this.isSubmitting.set(false);
         this.router.navigate(['/chat']);
       },

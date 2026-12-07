@@ -146,6 +146,52 @@
   font-size: 0.9rem;
 }
 
+.memory-nav-box {
+  padding: 0.65rem 0 0.5rem;
+  border-top: 1px solid #2b2b30;
+}
+
+.btn-memory-drawer {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  background: #25252b;
+  border: 1px solid #383844;
+  border-radius: 8px;
+  color: #cdd6f4;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-memory-drawer:hover {
+  background: #2e2e37;
+  border-color: #e8dcc5;
+  color: #fff;
+}
+
+.memory-nav-left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.memory-nav-left i {
+  color: #e8dcc5;
+}
+
+.memory-count-badge {
+  background: rgba(232, 220, 197, 0.18);
+  color: #e8dcc5;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .sidebar-footer {
   margin-top: auto;
   margin-inline: -0.875rem;

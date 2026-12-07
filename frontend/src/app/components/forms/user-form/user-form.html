@@ -1,36 +1,36 @@
-<div class="main-wrapper">
-  <div class="form-window">
-    <h3 class="title">Create New User</h3>
+<div class="ai-auth-wrapper d-flex align-items-center justify-content-center">
+  <div class="ai-auth-card">
+    <h3 class="ai-auth-title text-center">Create New User</h3>
 
     @if (errorMessage()) {
-      <div class="form-alert error">{{ errorMessage() }}</div>
+      <div class="ai-error-banner rounded mb-3 text-center">{{ errorMessage() }}</div>
     }
 
     @if (successMessage()) {
-      <div class="form-alert success">{{ successMessage() }}</div>
+      <div class="auth-success rounded mb-3 text-center">{{ successMessage() }}</div>
     }
-    
+
     <form [formGroup]="userForm" (ngSubmit)="onSubmit()">
-      <div class="field-group">
+      <div class="ai-auth-field mb-3">
         <label for="name">Full Name</label>
         <input formControlName="name" type="text" id="name" placeholder="Enter your full name">
       </div>
 
-      <div class="field-group">
+      <div class="ai-auth-field mb-3">
         <label for="email">Email Address</label>
         <input formControlName="email" type="email" id="email" placeholder="name@example.com">
       </div>
 
-      <div class="field-group">
+      <div class="ai-auth-field mb-4">
         <label for="password">Password</label>
         <input formControlName="password" type="password" id="password" placeholder="Minimum 6 characters">
       </div>
 
-      <button type="submit" [disabled]="userForm.invalid || isSubmitting()">
+      <button type="submit" class="ai-auth-submit" [disabled]="userForm.invalid || isSubmitting()">
         {{ isSubmitting() ? 'Creating Account...' : 'Register User' }}
       </button>
 
-      <a routerLink="/login" class="auth-switch-link">Already have an account? Sign in</a>
+      <a routerLink="/login" class="auth-link d-block text-center mt-3">Already have an account? Sign in</a>
     </form>
   </div>
 </div>

@@ -1,0 +1,131 @@
+@if (memoryService.isDrawerOpen()) {
+<div class="drawer-backdrop" (click)="memoryService.closeDrawer()">
+  <aside class="drawer-panel" (click)="$event.stopPropagation()" role="dialog" aria-label="Memory and Knowledge Base">
+    <header class="drawer-header d-flex align-items-center justify-content-between">
+      <div class="drawer-title d-flex align-items-center gap-2">
+        <i class="bi bi-cpu"></i>
+        <h2>Memory &amp; RAG Base</h2>
+      </div>
+      <button type="button" class="btn-close-drawer" (click)="memoryService.closeDrawer()" aria-label="Close panel">
+        &times;
+      </button>
+    </header>
+
+    <div class="drawer-tabs d-flex">
+      <button type="button" class="tab-btn" [class.active]="memoryService.activeTab() === 'memories'"
+        (click)="memoryService.activeTab.set('memories')">
+        Global Memory ({{ memoryService.activeMemoriesCount() }})
+      </button>
+      <button type="button" class="tab-btn" [class.active]="memoryService.activeTab() === 'documents'"
+        (click)="memoryService.activeTab.set('documents')">
+        RAG Documents ({{ memoryService.documents().length }})
+      </button>
+    </div>
+
+    @if (memoryService.errorBanner()) {
+    <div class="drawer-error d-flex align-items-center justify-content-between" role="alert">
+      <span>{{ memoryService.errorBanner() }}</span>
+      <button type="button" (click)="memoryService.errorBanner.set(null)">&times;</button>
+    </div>
+    }
+
+    <div class="drawer-body">
+      @if (memoryService.isLoading()) {
+      <div class="drawer-loading">Loading...</div>
+      } @else if (memoryService.activeTab() === 'memories') {
+      <form class="add-memory-form d-flex gap-2" (ngSubmit)="onAddMemory()">
+        <select class="cat-select" [ngModel]="newCategory()" (ngModelChange)="newCategory.set($event)" name="category">
+          <option value="identity">Identity</option>
+          <option value="goal">Goal</option>
+          <option value="career">Career</option>
+          <option value="tech_stack">Tech Stack</option>
+          <option value="preference">Preference</option>
+          <option value="project">Project</option>
+          <option value="constraint">Constraint</option>
+        </select>
+        <input type="text" class="mem-input flex-grow-1" [ngModel]="newValue()" (ngModelChange)="newValue.set($event)" name="val"
+          placeholder="e.g., Prefer TypeScript responses..." />
+        <button type="submit" class="btn-save-mem" [disabled]="!newValue().trim() || isSaving()">
+          Save
+        </button>
+      </form>
+
+      <div class="items-list d-flex flex-column">
+        @for (mem of memoryService.memories(); track mem.id) {
+        <div class="mem-card" [class.inactive]="!mem.isActive">
+          <div class="mem-card-top d-flex align-items-center justify-content-between gap-2">
+            <div class="mem-badges d-flex gap-1 flex-wrap">
+              <span class="cat-badge">{{ categoryLabels[mem.category] }}</span>
+              <span class="src-badge">{{ sourceLabel(mem.sourceType) }}</span>
+            </div>
+            <div class="mem-actions d-flex gap-1">
+              <button type="button" class="icon-btn" [class.pinned]="mem.isPinned" (click)="togglePin(mem)"
+                title="Pin memory to top">
+                <i class="bi" [class.bi-pin-angle-fill]="mem.isPinned" [class.bi-pin-angle]="!mem.isPinned"></i>
+              </button>
+              <button type="button" class="icon-btn" (click)="toggleActive(mem)"
+                [title]="mem.isActive ? 'Pause memory' : 'Activate memory'">
+                <i class="bi" [class.bi-eye]="mem.isActive" [class.bi-eye-slash]="!mem.isActive"></i>
+              </button>
+              <button type="button" class="icon-btn" (click)="startEdit(mem)" title="Edit">
+                <i class="bi bi-pencil"></i>
+              </button>
+              <button type="button" class="icon-btn danger" (click)="deleteMemory(mem.id)" title="Delete">
+                <i class="bi bi-trash"></i>
+              </button>
+            </div>
+          </div>
+
+          @if (editingId() === mem.id) {
+          <div class="edit-row d-flex gap-2">
+            <input type="text" [ngModel]="editingValue()" (ngModelChange)="editingValue.set($event)"
+              (keydown.enter)="saveEdit(mem)" (keydown.escape)="cancelEdit()" />
+            <button type="button" class="btn-mini-ok" (click)="saveEdit(mem)">OK</button>
+          </div>
+          } @else {
+          <p class="mem-value">{{ mem.memoryValue }}</p>
+          }
+        </div>
+        } @empty {
+        <div class="empty-drawer">
+          <p>No memories saved yet.</p>
+          <span>The assistant learns facts automatically as you chat (e.g., "My name is Alex, I want to update my resume") or you can add one above.</span>
+        </div>
+        }
+      </div>
+      } @else {
+      <div class="items-list d-flex flex-column">
+        @for (doc of memoryService.documents(); track doc.id) {
+        <div class="doc-card">
+          <div class="doc-card-head d-flex align-items-start justify-content-between gap-2">
+            <div class="doc-title-wrap d-flex align-items-start gap-2">
+              <i class="bi bi-file-earmark-text"></i>
+              <div>
+                <div class="doc-name">{{ doc.fileName }}</div>
+                <div class="doc-meta">{{ doc.summaryMeta }} • {{ doc.chunkCount }} chunks</div>
+              </div>
+            </div>
+            <button type="button" class="icon-btn danger" (click)="deleteDocument(doc.id)" title="Remove from RAG">
+              <i class="bi bi-trash"></i>
+            </button>
+          </div>
+
+          <div class="doc-card-footer">
+            <button type="button" class="scope-toggle" [class.global]="doc.scope === 'global'"
+              (click)="toggleDocScope(doc.id, doc.scope)" title="Click to toggle Global / This chat only">
+              {{ doc.scope === 'global' ? 'Global (all chats)' : 'This chat only' }}
+            </button>
+          </div>
+        </div>
+        } @empty {
+        <div class="empty-drawer">
+          <p>No documents indexed in RAG.</p>
+          <span>Use the <strong>+</strong> button in chat to upload PDFs, spreadsheets, Word docs, or source code.</span>
+        </div>
+        }
+      </div>
+      }
+    </div>
+  </aside>
+</div>
+}

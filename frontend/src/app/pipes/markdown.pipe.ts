@@ -110,7 +110,7 @@ export class MarkdownPipe implements PipeTransform {
           `<div class="md-code-block">` +
           `<div class="md-code-header">` +
           `<span class="md-code-lang">${this.escapeHtml(lang)}</span>` +
-          `<button type="button" class="md-copy-btn" data-code="${encoded}">Copiar</button>` +
+          `<button type="button" class="md-copy-btn" data-code="${encoded}">Copy</button>` +
           `</div>` +
           `<pre><code>${highlighted}</code></pre>` +
           `</div>`;

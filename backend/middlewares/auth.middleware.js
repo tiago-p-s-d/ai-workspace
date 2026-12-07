@@ -1,14 +1,14 @@
 const jwt = require('jsonwebtoken');
 
 function authMiddleware(req, res, next) {
-  // Ignora preflight CORS
+  // Skip CORS preflight
   if (req.method === 'OPTIONS') {
     return next();
   }
 
   const authHeader = req.headers.authorization;
   if (!authHeader) {
-    return res.status(401).json({ message: 'Token não fornecido.' });
+    return res.status(401).json({ message: 'Token not provided.' });
   }
 
   const [, token] = authHeader.split(' ');
@@ -17,7 +17,7 @@ function authMiddleware(req, res, next) {
     req.user = { id: decoded.id };
     return next();
   } catch (err) {
-    return res.status(401).json({ message: 'Token inválido ou expirado.' });
+    return res.status(401).json({ message: 'Invalid or expired token.' });
   }
 }
 
