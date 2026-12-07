@@ -1,0 +1,188 @@
+<input
+  #filePicker
+  type="file"
+  hidden
+  multiple
+  [accept]="fileAcceptFilter()"
+  (change)="onFileInputChange($event)"
+/>
+
+@if (pendingAttachments().length > 0 || isExtractingDoc()) {
+  <div
+    class="pending-attachments-bar d-flex flex-wrap gap-2"
+    [class.home-attachments]="mode() === 'home'"
+  >
+    @for (doc of pendingAttachments(); track doc.fileName) {
+      <div class="attachment-chip d-inline-flex align-items-center gap-2" [class.truncated]="doc.truncated" [title]="doc.summaryMeta">
+        <i
+          class="bi"
+          [class.bi-file-earmark-word]="doc.fileType === 'word'"
+          [class.bi-file-earmark-spreadsheet]="doc.fileType === 'spreadsheet'"
+          [class.bi-file-earmark-pdf]="doc.fileType === 'pdf'"
+          [class.bi-file-earmark-code]="doc.fileType === 'text' || doc.fileType === 'markdown'"
+        ></i>
+        <div class="d-flex flex-column chip-meta">
+          <span class="chip-name text-truncate">{{ doc.fileName }}</span>
+          <span class="chip-sub">{{ doc.summaryMeta }}</span>
+        </div>
+        <button
+          type="button"
+          class="chip-scope-btn"
+          [class.global]="doc.scope !== 'chat'"
+          (click)="toggleScope.emit(doc)"
+          title="Toggle Global / This chat scope"
+        >
+          {{ doc.scope === 'chat' ? 'Chat' : 'Global' }}
+        </button>
+        <button
+          type="button"
+          class="chip-remove"
+          (click)="removeAttachment.emit(doc.fileName)"
+          title="Remove attachment"
+        >
+          &times;
+        </button>
+      </div>
+    }
+
+    @if (isExtractingDoc()) {
+      <div class="attachment-chip loading d-inline-flex align-items-center gap-2">
+        <span class="ai-mini-spinner"></span>
+        <span class="chip-name">Extracting document text...</span>
+      </div>
+    }
+  </div>
+}
+
+@if (mode() === 'home') {
+  <form (ngSubmit)="send.emit()" class="home-composer d-flex flex-column gap-3">
+    <textarea
+      #messageInput
+      [ngModel]="prompt()"
+      (ngModelChange)="onPromptInput($event)"
+      name="homePrompt"
+      rows="3"
+      placeholder="How can I help you today?"
+      [disabled]="isSending()"
+      (keydown)="onKeydown($event)"
+    ></textarea>
+
+    <div class="d-flex align-items-center justify-content-between gap-3">
+      <div class="plus-menu-wrapper position-relative">
+        <button
+          type="button"
+          class="btn-plus d-inline-flex align-items-center justify-content-center"
+          [class.open]="isPlusMenuOpen()"
+          [disabled]="isSending()"
+          (click)="togglePlusMenu($event)"
+          title="Add documents for analysis"
+        >
+          <i class="bi bi-plus-lg"></i>
+        </button>
+
+        @if (isPlusMenuOpen()) {
+          <ng-container *ngTemplateOutlet="plusMenuTemplate"></ng-container>
+        }
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <span
+          class="ai-status-dot"
+          [class.offline]="!ollamaOnline()"
+          [title]="ollamaOnline() ? 'Model provider connected' : 'Model provider unreachable'"
+        ></span>
+        <select
+          class="ai-model-select"
+          [ngModel]="selectedModel()"
+          name="homeModel"
+          (ngModelChange)="selectedModelChange.emit($event)"
+        >
+          @for (m of availableModels(); track m.name) {
+            <option [value]="m.name">{{ m.name }} ({{ m.size }})</option>
+          } @empty {
+            <option [value]="selectedModel()">{{ selectedModel() }}</option>
+          }
+        </select>
+
+        <button type="submit" class="btn-send d-inline-flex align-items-center justify-content-center" [disabled]="!canSend()" title="Send message">
+          <i class="bi bi-send-fill"></i>
+        </button>
+      </div>
+    </div>
+  </form>
+} @else {
+  <form (ngSubmit)="send.emit()" class="input-form w-100">
+    <div class="input-wrapper d-flex align-items-end gap-2">
+      <div class="plus-menu-wrapper position-relative">
+        <button
+          type="button"
+          class="btn-plus d-inline-flex align-items-center justify-content-center"
+          [class.open]="isPlusMenuOpen()"
+          [disabled]="isSending()"
+          (click)="togglePlusMenu($event)"
+          title="Add documents for analysis"
+        >
+          <i class="bi bi-plus-lg"></i>
+        </button>
+
+        @if (isPlusMenuOpen()) {
+          <ng-container *ngTemplateOutlet="plusMenuTemplate"></ng-container>
+        }
+      </div>
+
+      <textarea
+        #messageInput
+        [ngModel]="prompt()"
+        (ngModelChange)="onPromptInput($event)"
+        name="userPrompt"
+        rows="1"
+        placeholder="Type your message or attach a document with + (Enter sends, Shift+Enter new line)"
+        [disabled]="isSending()"
+        (keydown)="onKeydown($event)"
+      ></textarea>
+
+      @if (isSending()) {
+        <button
+          type="button"
+          class="btn-stop d-inline-flex align-items-center justify-content-center"
+          [disabled]="isStopping()"
+          (click)="stop.emit()"
+          title="Stop generation and keep partial response"
+        >
+          <i class="bi bi-stop-fill"></i>
+        </button>
+      } @else {
+        <button type="submit" class="btn-send d-inline-flex align-items-center justify-content-center" [disabled]="!canSend()" title="Send message">
+          <i class="bi bi-send-fill"></i>
+        </button>
+      }
+    </div>
+  </form>
+}
+
+<ng-template #plusMenuTemplate>
+  <div class="ai-popover plus-popover-menu p-2" [class.home-plus-popover]="mode() === 'home'">
+    <div class="plus-menu-header">Add to context</div>
+    <button type="button" class="plus-menu-item d-flex align-items-center gap-2 w-100" (click)="triggerFileSelect('docs')">
+      <i class="bi bi-file-earmark-word"></i>
+      <div class="d-flex flex-column">
+        <span class="item-title">Text / Word / PDF Document</span>
+        <span class="item-desc">.docx, .pdf, .txt, .md</span>
+      </div>
+    </button>
+    <button type="button" class="plus-menu-item d-flex align-items-center gap-2 w-100" (click)="triggerFileSelect('sheets')">
+      <i class="bi bi-file-earmark-spreadsheet"></i>
+      <div class="d-flex flex-column">
+        <span class="item-title">Spreadsheet / Tabular Data</span>
+        <span class="item-desc">.xlsx, .xls, .csv, .tsv, .ods, .json</span>
+      </div>
+    </button>
+    <button type="button" class="plus-menu-item d-flex align-items-center gap-2 w-100" (click)="triggerFileSelect('code')">
+      <i class="bi bi-file-earmark-code"></i>
+      <div class="d-flex flex-column">
+        <span class="item-title">Source Code or Log</span>
+        <span class="item-desc">.ts, .js, .py, .sql, .yaml, .log</span>
+      </div>
+    </button>
+  </div>
+</ng-template>

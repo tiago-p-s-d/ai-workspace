@@ -1,0 +1,146 @@
+.chat-header {
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--ai-border);
+  background-color: var(--ai-bg-sidebar);
+}
+
+.title-container {
+  min-width: 0;
+}
+
+.chat-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ai-text);
+  cursor: pointer;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  max-width: 100%;
+  transition: background-color 0.2s;
+}
+
+.chat-title:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.edit-icon {
+  font-size: 0.85rem;
+  opacity: 0;
+  color: var(--ai-text-muted);
+  transition: opacity 0.2s;
+}
+
+.chat-title:hover .edit-icon {
+  opacity: 1;
+}
+
+.title-input {
+  max-width: 400px;
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--ai-text);
+  background-color: var(--ai-bg-input);
+  border: 1px solid var(--ai-accent);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  outline: none;
+}
+
+.context-pill {
+  background: var(--ai-bg-elevated);
+  border: 1px solid var(--ai-border-strong);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.context-pill:hover {
+  border-color: var(--ai-accent);
+  background: #2b2b34;
+}
+
+.ctx-divider {
+  color: #64748b;
+}
+
+.ctx-mini-bar {
+  width: 36px;
+  height: 6px;
+  background: #333340;
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+}
+
+.ctx-mini-fill {
+  display: block;
+  height: 100%;
+  background: var(--ai-green);
+  transition: width 0.3s ease;
+}
+
+.ctx-mini-fill.warn {
+  background: #f59e0b;
+}
+
+.ctx-mini-fill.danger {
+  background: #ef4444;
+}
+
+.context-popover {
+  top: calc(100% + 8px);
+  right: 0;
+  width: 325px;
+  font-size: 0.8rem;
+  color: #d1d5db;
+}
+
+.popover-title {
+  font-weight: 600;
+  color: var(--ai-accent);
+  border-bottom: 1px solid #2e2e38;
+}
+
+.popover-row span {
+  color: var(--ai-text-muted);
+}
+
+.popover-row strong {
+  color: #f3f4f6;
+  font-weight: 600;
+}
+
+.popover-row strong.anchor-on {
+  color: var(--ai-green);
+}
+
+.popover-manage-link {
+  background: transparent;
+  border: none;
+  color: var(--ai-blue);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.popover-manage-link:hover {
+  color: #b4d0fb;
+}
+
+.header-delete-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--ai-border-strong);
+  background: var(--ai-bg-elevated);
+  border-radius: 8px;
+}
+
+.header-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

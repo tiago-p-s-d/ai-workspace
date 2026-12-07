@@ -1,0 +1,91 @@
+<div #scrollContainer class="messages-viewport d-flex flex-column gap-3" (click)="onMessagesClick($event)">
+  @if (isLoadingMessages()) {
+    <div class="d-flex flex-column align-items-center justify-content-center h-100 gap-3 text-secondary">
+      <div class="ai-spinner"></div>
+      <p class="m-0">Loading history...</p>
+    </div>
+  } @else {
+    @for (msg of messages(); track msg.id ?? $index) {
+      <div class="message-row d-flex w-100" [class.user]="msg.sender === 'user'" [class.assistant]="msg.sender === 'assistant'">
+        <div class="message-bubble">
+          <div class="bubble-header mb-1">
+            <span class="sender-label">{{ msg.sender === 'user' ? 'You' : 'Assistant' }}</span>
+          </div>
+
+          @if (msg.sender === 'user') {
+            @for (att of extractAttachments(msg.content); track att.name) {
+              <details class="message-attachment-card mb-2">
+                <summary class="attachment-card-summary d-flex align-items-center gap-2">
+                  <i
+                    class="bi"
+                    [class.bi-file-earmark-word]="att.type === 'word'"
+                    [class.bi-file-earmark-spreadsheet]="att.type === 'spreadsheet'"
+                    [class.bi-file-earmark-pdf]="att.type === 'pdf'"
+                    [class.bi-file-earmark-text]="att.type !== 'word' && att.type !== 'spreadsheet' && att.type !== 'pdf'"
+                  ></i>
+                  <div class="d-flex flex-column">
+                    <span class="attachment-card-name">{{ att.name }}</span>
+                    @if (att.meta) {
+                      <span class="attachment-card-meta">{{ att.meta }}</span>
+                    }
+                  </div>
+                </summary>
+                <pre class="attachment-card-preview">{{ att.body }}</pre>
+              </details>
+            }
+
+            <div class="message-content user-text">{{ stripAttachments(msg.content) }}</div>
+          } @else {
+            @if (extractThinking(msg.content)) {
+              <details class="thought-box mb-2" [attr.open]="isThinkingInProgress(msg.content) ? '' : null">
+                <summary class="thought-summary d-flex align-items-center gap-2">
+                  <i class="bi bi-lightbulb"></i>
+                  <span>
+                    {{ isThinkingInProgress(msg.content) ? 'Reasoning in real time...' : 'Reasoning Process (Chain of Thought)' }}
+                  </span>
+                </summary>
+                <div class="thought-content">{{ extractThinking(msg.content) }}</div>
+              </details>
+            }
+
+            @if (cleanContent(msg.content)) {
+              <div class="message-content md-rendered" [innerHTML]="cleanContent(msg.content) | markdown"></div>
+            } @else if (isSending() && !isThinkingInProgress(msg.content)) {
+              <div class="typing-dots d-inline-flex gap-1 py-1">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            }
+
+            @if (msg.ragSources && msg.ragSources.length > 0) {
+              <details class="rag-sources-box mt-2">
+                <summary class="rag-sources-summary d-flex align-items-center gap-2">
+                  <i class="bi bi-journal-text"></i>
+                  <span>Sources consulted ({{ msg.ragSources.length }})</span>
+                </summary>
+                <ul class="rag-sources-list m-0">
+                  @for (src of msg.ragSources; track src.documentId + '-' + src.chunkIndex) {
+                    <li class="rag-source-item">
+                      <div class="rag-source-head">
+                        <strong>{{ src.fileName }}</strong>
+                        <span class="rag-score"> &mdash; {{ src.locationLabel || ('Part ' + (src.chunkIndex + 1)) }}</span>
+                      </div>
+                      @if (src.excerpt) {
+                        <p class="rag-source-excerpt">"{{ src.excerpt }}"</p>
+                      }
+                    </li>
+                  }
+                </ul>
+              </details>
+            }
+          }
+        </div>
+      </div>
+    } @empty {
+      <div class="d-flex align-items-center justify-content-center h-100 text-center text-secondary">
+        <p class="m-0">Your conversation is empty. Attach a document with <strong>+</strong> or send a message below to start!</p>
+      </div>
+    }
+  }
+</div>

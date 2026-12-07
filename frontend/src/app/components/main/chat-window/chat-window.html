@@ -1,117 +1,100 @@
-<div class="chat-window-container">
+<div class="chat-window-container d-flex flex-column h-100">
   @if (!activeChatId()) {
-    <!-- Empty State (No Active Chat Selected) -->
-    <div class="no-chat-selected">
-      <div class="welcome-icon">
-        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 8V4H8"></path>
-          <rect width="16" height="12" x="4" y="8" rx="2"></rect>
-          <path d="M2 14h2"></path>
-          <path d="M20 14h2"></path>
-          <path d="M15 13v2"></path>
-          <path d="M9 13v2"></path>
-        </svg>
-      </div>
-      <h2>AI Assistant</h2>
-      <p>Select a conversation from the sidebar or start a new chat to begin.</p>
-    </div>
-  } @else {
-    <!-- Active Chat Header -->
-    <header class="chat-header">
-      <div class="title-container">
-        @if (isEditingTitle()) {
-          <input
-            #titleInput
-            type="text"
-            class="title-input"
-            [value]="chatTitle()"
-            (keydown.enter)="saveTitle(titleInput.value)"
-            (keydown.escape)="cancelTitleEdit()"
-            (blur)="saveTitle(titleInput.value)"
-            placeholder="Enter chat title..."
-          />
-        } @else {
-          <h1 class="chat-title" (click)="enableTitleEdit()" title="Click to edit title">
-            <span>{{ chatTitle() || 'Untitled Chat' }}</span>
-            <svg class="edit-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 20h9"></path>
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-            </svg>
-          </h1>
-        }
-      </div>
+    <div class="home-screen d-flex align-items-center justify-content-center flex-grow-1 p-4">
+      <div class="home-center-box d-flex flex-column align-items-center gap-3 w-100">
+        <h1 class="home-heading m-0">Send your first message</h1>
 
-      <div class="chat-title-info">
-        <span class="status-dot"></span>
-        <span class="model-badge">Qwen 2.5 Coder</span>
-      </div>
-    </header>
-
-    <!-- Active Chat Conversation -->
-    <div #scrollContainer class="messages-viewport">
-      @if (isLoadingMessages()) {
-        <div class="loader-container">
-          <div class="spinner"></div>
-          <p>Loading history...</p>
-        </div>
-      } @else {
-        @for (msg of messages(); track $index) {
-          <div class="message-row" [class.user]="msg.sender === 'user'" [class.assistant]="msg.sender === 'assistant'">
-            <div class="message-bubble">
-              <div class="bubble-header">
-                <span class="sender-label">{{ msg.sender === 'user' ? 'You' : 'Assistant' }}</span>
-              </div>
-              <div class="message-content">{{ msg.content }}</div>
-            </div>
-          </div>
-        } @empty {
-          <div class="empty-conversation">
-            <p>Your conversation is empty. Send a message below to start!</p>
+        @if (errorBanner()) {
+          <div class="ai-error-banner home-error d-flex align-items-center justify-content-between w-100 rounded" role="alert">
+            <span>{{ errorBanner() }}</span>
+            <button type="button" class="ai-banner-close" (click)="dismissError()" aria-label="Dismiss error">&times;</button>
           </div>
         }
 
-        @if (isSending()) {
-          <div class="message-row assistant">
-            <div class="message-bubble typing-bubble">
-              <span class="sender-label">Assistant</span>
-              <div class="typing-dots">
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-            </div>
-          </div>
-        }
-      }
-    </div>
+        <app-chat-composer
+          #composer
+          class="w-100 d-flex flex-column gap-3"
+          mode="home"
+          [prompt]="userPrompt"
+          [pendingAttachments]="pendingAttachments()"
+          [isExtractingDoc]="isExtractingDoc()"
+          [isSending]="isSending()"
+          [canSend]="canSend()"
+          [availableModels]="availableModels()"
+          [selectedModel]="selectedModel()"
+          [ollamaOnline]="ollamaOnline()"
+          (promptChange)="userPrompt = $event"
+          (send)="handleSendMessage()"
+          (filesSelected)="onFilesSelected($event)"
+          (removeAttachment)="removePendingAttachment($event)"
+          (toggleScope)="togglePendingScope($event)"
+          (selectedModelChange)="selectedModel.set($event)"
+        />
 
-    <!-- Input Box Control -->
-    <footer class="input-area">
-      <form (ngSubmit)="handleSendMessage()" class="input-form">
-        <div class="input-wrapper">
-          <textarea
-            #messageInput
-            [(ngModel)]="userPrompt"
-            name="userPrompt"
-            rows="1"
-            placeholder="Type a message... (Enter to send, Shift+Enter for new line)"
-            [disabled]="isSending()"
-            (input)="adjustTextareaHeight()"
-            (keydown)="onKeydown($event)">
-          </textarea>
-
-          <button 
-            type="submit" 
-            class="btn-send" 
-            [disabled]="!userPrompt.trim() || isSending()"
-            title="Send message">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="22" y1="2" x2="11" y2="13"></line>
-              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-            </svg>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mt-1">
+          <button type="button" class="suggestion-pill d-inline-flex align-items-center gap-2" (click)="applyHomeSuggestion('Write a TypeScript function that ')">
+            <i class="bi bi-code-slash"></i> Code
+          </button>
+          <button type="button" class="suggestion-pill d-inline-flex align-items-center gap-2" (click)="applyHomeSuggestion('Explain clearly and concisely how ')">
+            <i class="bi bi-mortarboard"></i> Learn
+          </button>
+          <button type="button" class="suggestion-pill d-inline-flex align-items-center gap-2" (click)="applyHomeSuggestion('Summarize the key points of the attached document and list the next steps.')">
+            <i class="bi bi-file-earmark-text"></i> Analyze Docs
+          </button>
+          <button type="button" class="suggestion-pill d-inline-flex align-items-center gap-2" (click)="applyHomeSuggestion('Help me structure and review ')">
+            <i class="bi bi-pencil"></i> Write
           </button>
         </div>
-      </form>
+      </div>
+    </div>
+  } @else {
+    <app-chat-header
+      [chatTitle]="chatTitle()"
+      [contextTelemetry]="contextTelemetry()"
+      [effectiveContextPercent]="effectiveContextPercent()"
+      [pendingAttachmentTokens]="pendingAttachmentTokens()"
+      [activeMemoriesCount]="memoryService.activeMemoriesCount()"
+      [availableModels]="availableModels()"
+      [selectedModel]="selectedModel()"
+      [ollamaOnline]="ollamaOnline()"
+      [isSending]="isSending()"
+      (titleSave)="saveTitle($event)"
+      (selectedModelChange)="selectedModel.set($event)"
+      (deleteChat)="deleteActiveChat()"
+      (openMemoryManager)="openMemoryManager()"
+    />
+
+    @if (errorBanner()) {
+      <div class="ai-error-banner d-flex align-items-center justify-content-between" role="alert">
+        <span>{{ errorBanner() }}</span>
+        <button type="button" class="ai-banner-close" (click)="dismissError()" aria-label="Dismiss error">&times;</button>
+      </div>
+    }
+
+    <app-chat-message-list
+      #messageList
+      [messages]="messages()"
+      [isLoadingMessages]="isLoadingMessages()"
+      [isSending]="isSending()"
+    />
+
+    <footer class="input-area">
+      <app-chat-composer
+        #composer
+        mode="chat"
+        [prompt]="userPrompt"
+        [pendingAttachments]="pendingAttachments()"
+        [isExtractingDoc]="isExtractingDoc()"
+        [isSending]="isSending()"
+        [isStopping]="isStopping()"
+        [canSend]="canSend()"
+        (promptChange)="userPrompt = $event"
+        (send)="handleSendMessage()"
+        (stop)="stopGeneration()"
+        (filesSelected)="onFilesSelected($event)"
+        (removeAttachment)="removePendingAttachment($event)"
+        (toggleScope)="togglePendingScope($event)"
+      />
     </footer>
   }
 </div>

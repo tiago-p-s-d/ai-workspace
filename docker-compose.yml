@@ -21,45 +21,86 @@ services:
       retries: 10
       start_period: 30s
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-ollama
+    networks:
+      - ai-network
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_MAX_LOADED_MODELS=2
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-10m}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
   backend:
     build: ./backend
     container_name: ai-back
     networks:
       - ai-network
-    command: npm run dev
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
     volumes:
       - ./backend:/app
-      - /app/node_modules
+      - backend_node_modules:/app/node_modules
     ports:
       - "3000:3000"
     env_file:
       - .env
     environment:
       - DB_HOST=db
-      - OLLAMA_URL=http://host.docker.internal:11434
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_EMBED_MODEL=${OLLAMA_EMBED_MODEL:-granite-embedding:278m}
     depends_on:
       db:
         condition: service_healthy
+      ollama:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend/package.json
 
   frontend:
     build: ./frontend
     container_name: ai-front
     networks:
       - ai-network
-    command: ng serve --host 0.0.0.0 --port 4200 --poll 2000 
+    command: sh -c "npm install --no-audit --no-fund && ng serve --host 0.0.0.0 --port 4200 --poll 2000"
     volumes:
       - ./frontend:/app
-      - /app/node_modules
+      - frontend_node_modules:/app/node_modules
       - /app/.angular
     ports:
       - "4200:4200"
     depends_on:
       - backend
+    develop:
+      watch:
+        - action: rebuild
+          path: ./frontend/package.json
 
 volumes:
   db_data:
+  ollama_data:
+  backend_node_modules:
+  frontend_node_modules:
 
 networks:
   ai-network:

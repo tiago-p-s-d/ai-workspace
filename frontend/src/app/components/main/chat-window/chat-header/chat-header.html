@@ -1,0 +1,126 @@
+<header class="chat-header d-flex align-items-center justify-content-between gap-3">
+  <div class="title-container flex-grow-1">
+    @if (isEditingTitle()) {
+      <input
+        #titleInput
+        type="text"
+        class="title-input w-100"
+        [value]="chatTitle()"
+        (keydown.enter)="saveTitle(titleInput.value)"
+        (keydown.escape)="cancelTitleEdit()"
+        (blur)="saveTitle(titleInput.value)"
+        placeholder="Enter chat title..."
+      />
+    } @else {
+      <h1 class="chat-title d-inline-flex align-items-center gap-2 m-0" (click)="enableTitleEdit()" title="Click to edit title">
+        <span class="text-truncate">{{ chatTitle() || 'Untitled Chat' }}</span>
+        <i class="bi bi-pencil edit-icon"></i>
+      </h1>
+    }
+  </div>
+
+  <div class="d-flex align-items-center gap-2 flex-shrink-0">
+    <div class="context-meter-wrapper position-relative">
+      <button
+        type="button"
+        class="context-pill d-inline-flex align-items-center gap-2"
+        (click)="toggleContextPopover($event)"
+        title="Click to inspect memory and context usage"
+      >
+        <i class="bi bi-cpu"></i>
+        <span>{{ contextTelemetry().activeMessages }}/{{ contextTelemetry().totalMessages }} msgs</span>
+        <span class="ctx-divider">&bull;</span>
+        <span>{{ effectiveContextPercent() }}% ctx</span>
+        <span class="ctx-mini-bar">
+          <span
+            class="ctx-mini-fill"
+            [class.warn]="effectiveContextPercent() >= 70 && effectiveContextPercent() < 90"
+            [class.danger]="effectiveContextPercent() >= 90"
+            [style.width.%]="effectiveContextPercent()"
+          ></span>
+        </span>
+      </button>
+
+      @if (showContextPopover()) {
+        <div class="ai-popover context-popover p-3">
+          <div class="popover-title mb-2 pb-2">Memory &amp; Context Window</div>
+          <div class="popover-row d-flex justify-content-between gap-3 py-1">
+            <span>Active messages in window:</span>
+            <strong>{{ contextTelemetry().activeMessages }} of {{ contextTelemetry().totalMessages }}</strong>
+          </div>
+          <div class="popover-row d-flex justify-content-between gap-3 py-1">
+            <span>Long-term memory anchor:</span>
+            <strong [class.anchor-on]="contextTelemetry().memoryAnchorActive">
+              {{ contextTelemetry().memoryAnchorActive ? 'Active (initial facts preserved)' : 'Ready (100% in context)' }}
+            </strong>
+          </div>
+          <div class="popover-row d-flex justify-content-between gap-3 py-1">
+            <span>Tokens used / Window (num_ctx):</span>
+            <strong>
+              {{ contextTelemetry().promptTokens + contextTelemetry().completionTokens + pendingAttachmentTokens() }}
+              / {{ contextTelemetry().numCtx }}
+            </strong>
+          </div>
+          <div class="popover-row d-flex justify-content-between gap-3 py-1">
+            <span>Max response reserve (num_predict):</span>
+            <strong>{{ contextTelemetry().numPredict }} tok</strong>
+          </div>
+          @if (pendingAttachmentTokens() > 0) {
+            <div class="popover-row d-flex justify-content-between gap-3 py-1">
+              <span>Pending input attachments:</span>
+              <strong>+{{ pendingAttachmentTokens() }} tok</strong>
+            </div>
+          }
+          @if (contextTelemetry().ragChunksUsed) {
+            <div class="popover-row d-flex justify-content-between gap-3 py-1">
+              <span>RAG chunks retrieved:</span>
+              <strong>{{ contextTelemetry().ragChunksUsed }} chunk(s)</strong>
+            </div>
+          }
+          <div class="popover-row d-flex justify-content-between gap-3 py-1">
+            <span>Global user memory:</span>
+            <strong>
+              {{ contextTelemetry().userMemoriesUsed ?? activeMemoriesCount() }} fact(s)
+              <button type="button" class="popover-manage-link ms-1" (click)="onManageMemories($event)">Manage</button>
+            </strong>
+          </div>
+          @if (contextTelemetry().tokPerSec > 0) {
+            <div class="popover-row d-flex justify-content-between gap-3 py-1">
+              <span>Last generation speed:</span>
+              <strong>{{ contextTelemetry().tokPerSec }} tok/s</strong>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <span
+      class="ai-status-dot"
+      [class.offline]="!ollamaOnline()"
+      [title]="ollamaOnline() ? 'Ollama connected' : 'Ollama unreachable'"
+    ></span>
+
+    <select
+      class="ai-model-select"
+      [ngModel]="selectedModel()"
+      (ngModelChange)="selectedModelChange.emit($event)"
+    >
+      @for (m of availableModels(); track m.name) {
+        <option [value]="m.name">{{ m.name }} ({{ m.size }})</option>
+      } @empty {
+        <option [value]="selectedModel()">{{ selectedModel() }}</option>
+      }
+    </select>
+
+    <button
+      type="button"
+      class="ai-icon-btn danger header-delete-btn"
+      [disabled]="isSending()"
+      (click)="deleteChat.emit()"
+      title="Delete this conversation"
+      aria-label="Delete this conversation"
+    >
+      <i class="bi bi-trash"></i>
+    </button>
+  </div>
+</header>
