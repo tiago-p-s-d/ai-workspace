@@ -24,5 +24,6 @@ chatRoutes.patch('/:chatId', (req, res) => chatController.updateTitle(req, res))
 chatRoutes.get('/:chatId/messages', (req, res) => chatController.getMessages(req, res));
 chatRoutes.post('/:chatId/messages', (req, res) => chatController.sendMessage(req, res));
 chatRoutes.post('/:chatId/messages/stream', (req, res) => chatController.streamMessage(req, res));
+chatRoutes.post('/:chatId/messages/stop', (req, res) => chatController.stopStream(req, res));
 
 module.exports = chatRoutes;

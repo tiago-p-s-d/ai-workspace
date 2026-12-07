@@ -257,7 +257,7 @@
           [disabled]="isSending()" (input)="adjustTextareaHeight()" (keydown)="onKeydown($event)"></textarea>
 
         @if (isSending()) {
-        <button type="button" class="btn-stop" (click)="stopGeneration()" title="Parar geração imediatamente">
+        <button type="button" class="btn-stop" [disabled]="isStopping()" (click)="stopGeneration()" title="Parar geração e manter o texto já gerado">
           <i class="bi bi-stop-fill"></i>
         </button>
         } @else {

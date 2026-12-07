@@ -232,6 +232,15 @@ class ChatController {
     }
   }
 
+  /**
+   * Parada explícita da geração em andamento (botão Parar). Responde 202 imediatamente;
+   * a resposta parcial salva chega pelo próprio stream SSE aberto, no evento `done`.
+   */
+  async stopStream(req, res) {
+    const stopped = chatService.requestStop(req.user.id, req.params.chatId);
+    return res.status(202).json({ stopped });
+  }
+
   async deleteChat(req, res) {
     try {
       const userId = req.user.id;

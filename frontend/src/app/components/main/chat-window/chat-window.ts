@@ -59,6 +59,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   messages = signal<Message[]>([]);
   isLoadingMessages = signal<boolean>(false);
   isSending = signal<boolean>(false);
+  isStopping = signal<boolean>(false);
   errorBanner = signal<string | null>(null);
 
   // Sinais de Seleção de Modelo
@@ -364,7 +365,25 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   stopGeneration(): void {
-    this.cancelActiveStream();
+    const chatId = this.activeChatId();
+    const controller = this.streamAbortController;
+    if (!chatId || !controller || this.isStopping()) return;
+
+    // Parada explícita: o backend interrompe a GPU, grava o parcial e o devolve pelo stream ainda aberto
+    this.isStopping.set(true);
+    this.chatWindowService.stopStream(chatId).subscribe({
+      next: ({ stopped }) => {
+        if (!stopped) {
+          // Sem stream registrado no servidor: se nada chegar, encerra a conexão localmente
+          setTimeout(() => {
+            if (this.streamAbortController === controller) {
+              this.cancelActiveStream();
+            }
+          }, 2000);
+        }
+      },
+      error: () => this.cancelActiveStream()
+    });
   }
 
   enableTitleEdit(): void {
@@ -535,9 +554,15 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
         onDone: ({ stoppedByUser, message, telemetry, updatedTitle }) => {
           this.streamAbortController = null;
           this.isSending.set(false);
+          this.isStopping.set(false);
 
-          // Se parou antes de gerar qualquer token, desfaz o turno vazio e devolve o prompt
-          if (stoppedByUser && !streamingAssistantMessage.content.trim()) {
+          // Usuário já trocou de chat: não mexe no estado do chat atual
+          if (this.activeChatId() !== chatId) {
+            return;
+          }
+
+          // Nada foi persistido (parou antes do 1º token ou a conexão caiu): desfaz o turno e devolve o prompt
+          if (stoppedByUser && !message) {
             this.messages.update((list) =>
               list.filter((m) => m !== userMessage && m !== streamingAssistantMessage)
             );
@@ -567,6 +592,11 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
         onError: (err) => {
           this.streamAbortController = null;
           this.isSending.set(false);
+          this.isStopping.set(false);
+
+          if (this.activeChatId() !== chatId) {
+            return;
+          }
 
           // Rollback das bolhas não persistidas e restauração integral de prompt + anexos
           this.messages.update((list) =>

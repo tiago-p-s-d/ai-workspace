@@ -281,6 +281,13 @@ export class ChatWindowService {
   }
 
   /**
+   * Pede ao backend para parar a geração do chat (grava o texto parcial e o devolve no evento `done`).
+   */
+  stopStream(chatId: string): Observable<{ stopped: boolean }> {
+    return this.http.post<{ stopped: boolean }>(`${this.apiUrl}/chats/${chatId}/messages/stop`, {});
+  }
+
+  /**
    * Envia uma mensagem síncrona (mantido por compatibilidade).
    */
   sendMessage(payload: SendMessagePayload): Observable<Message> {

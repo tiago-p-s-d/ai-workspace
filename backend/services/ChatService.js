@@ -14,6 +14,9 @@ const KEY_FACT_REGEX =
  * Service responsible for chat, messages database operations, context memory management, and Ollama integration.
  */
 class ChatService {
+  // Streams SSE em andamento, por `${userId}:${chatId}`, para suportar parada explícita do usuário
+  activeStreams = new Map();
+
   getOllamaUrl() {
     return (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/+$/, '');
   }
@@ -45,10 +48,19 @@ class ChatService {
   }
 
   /**
-   * 2. Unloads only OTHER active models from VRAM, keeping targetModel warm if already loaded.
+   * Compara nomes de modelos Ollama ignorando a tag implícita ":latest".
+   */
+  isSameModel(a, b) {
+    const normalize = (name) => String(name || '').replace(/:latest$/i, '').toLowerCase();
+    return normalize(a) === normalize(b);
+  }
+
+  /**
+   * 2. Unloads only OTHER generative models from VRAM, keeping targetModel and the embedding model warm.
    */
   async ensureTargetModelReady(targetModel) {
     const OLLAMA_URL = this.getOllamaUrl();
+    const embedModel = process.env.OLLAMA_EMBED_MODEL || 'granite-embedding:278m';
     try {
       const res = await fetch(`${OLLAMA_URL}/api/ps`, {
         signal: AbortSignal.timeout(5000)
@@ -58,7 +70,10 @@ class ChatService {
       const data = await res.json();
       if (Array.isArray(data.models) && data.models.length > 0) {
         for (const runningModel of data.models) {
-          if (runningModel.name !== targetModel) {
+          if (
+            !this.isSameModel(runningModel.name, targetModel) &&
+            !this.isSameModel(runningModel.name, embedModel)
+          ) {
             await fetch(`${OLLAMA_URL}/api/generate`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -423,6 +438,39 @@ class ChatService {
    * 8. Real-time SSE Streaming completion with AbortSignal GPU cancellation & atomic persistence.
    */
   async streamMessage(chatId, userId, content, selectedModel, systemPrompt, { signal, onToken }) {
+    const streamKey = `${userId}:${chatId}`;
+    const entry = { stopRequested: false, stopController: new AbortController() };
+    this.activeStreams.set(streamKey, entry);
+
+    try {
+      return await this.executeStream(chatId, userId, content, selectedModel, systemPrompt, {
+        signal,
+        onToken,
+        entry
+      });
+    } finally {
+      if (this.activeStreams.get(streamKey) === entry) {
+        this.activeStreams.delete(streamKey);
+      }
+    }
+  }
+
+  /**
+   * Pede a parada explícita (botão Parar) do stream ativo do próprio usuário naquele chat.
+   * O stream continua aberto: grava a resposta parcial e a devolve no evento `done`.
+   * A chave inclui userId (do JWT), então um usuário nunca interrompe o stream de outro.
+   * @returns {boolean} true se havia um stream ativo
+   */
+  requestStop(userId, chatId) {
+    const entry = this.activeStreams.get(`${userId}:${chatId}`);
+    if (!entry) return false;
+
+    entry.stopRequested = true;
+    entry.stopController.abort();
+    return true;
+  }
+
+  async executeStream(chatId, userId, content, selectedModel, systemPrompt, { signal, onToken, entry }) {
     const chat = await db('chats')
       .where({ id: chatId, user_id: userId })
       .first();
@@ -451,9 +499,10 @@ class ChatService {
     const plan = this.buildBoundedContext(formattedMessages, selectedModel, systemPrompt);
     await this.ensureTargetModelReady(plan.model);
 
-    const combinedSignal = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
-      : AbortSignal.timeout(TIMEOUT_MS);
+    const signals = [entry.stopController.signal, AbortSignal.timeout(TIMEOUT_MS)];
+    if (signal) signals.push(signal);
+    const combinedSignal = AbortSignal.any(signals);
+    const discarded = { stoppedByUser: false, discarded: true, message: null, telemetry: null, updatedTitle: null };
 
     let response;
     try {
@@ -470,7 +519,11 @@ class ChatService {
         })
       });
     } catch (error) {
+      // Conexão do cliente caiu antes da primeira resposta: nada é persistido
       if (signal && signal.aborted) {
+        return discarded;
+      }
+      if (entry.stopRequested) {
         return { stoppedByUser: true, message: null, telemetry: null, updatedTitle: null };
       }
       if (error.name === 'TimeoutError' || error.name === 'AbortError') {
@@ -493,6 +546,7 @@ class ChatService {
     let fullContent = '';
     let finalMeta = {};
     let stoppedByUser = false;
+    let clientDisconnected = false;
 
     try {
       for await (const chunk of response.body) {
@@ -532,12 +586,22 @@ class ChatService {
       }
     } catch (streamErr) {
       if (signal && signal.aborted) {
+        // Recarregou/fechou/trocou de chat: não é parada explícita, então a resposta parcial não vira mensagem válida
+        clientDisconnected = true;
+      } else if (entry.stopRequested) {
         stoppedByUser = true;
       } else if (streamErr.name === 'TimeoutError') {
         throw new Error('OLLAMA_TIMEOUT');
       } else {
         throw streamErr;
       }
+    }
+
+    if (clientDisconnected) {
+      console.log(
+        `[Ollama Stream] model=${plan.model} | stop=client_disconnected | gen=${this.estimateTokens(fullContent)} tok descartados (nada persistido)`
+      );
+      return discarded;
     }
 
     if (!fullContent.trim()) {
