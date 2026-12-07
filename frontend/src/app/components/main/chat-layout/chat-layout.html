@@ -2,6 +2,10 @@
 
   <aside class="sidebar">
     <div class="sidebar-header">
+      <a routerLink="/chat" routerLinkActive="active-home" [routerLinkActiveOptions]="{ exact: true }"
+        class="btn-home" title="Voltar para a tela inicial (Home)">
+        <i class="bi bi-house"></i>
+      </a>
       <button class="btn-new-chat" (click)="handleNewChat()">
         <span class="icon">+</span>
         New Chat

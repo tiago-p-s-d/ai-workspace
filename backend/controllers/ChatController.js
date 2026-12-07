@@ -1,5 +1,6 @@
 const chatService = require('../services/ChatService');
 const documentService = require('../services/DocumentService');
+const ragService = require('../services/RagService');
 
 /**
  * Controller handling HTTP requests related to chats, streaming messages, and document extraction.
@@ -28,6 +29,42 @@ class ChatController {
       return {
         status: 502,
         message: 'Local model returned an invalid or empty response.'
+      };
+    }
+    if (error.message === 'EXTERNAL_API_KEY_MISSING' || error.message === 'EXTERNAL_API_UNAUTHORIZED') {
+      return {
+        status: 401,
+        message: 'External API key is missing or invalid in backend .env.'
+      };
+    }
+    if (error.message === 'EXTERNAL_API_RATE_LIMIT') {
+      return {
+        status: 429,
+        message: 'External free API rate limit reached. Wait a moment or switch to a local Ollama model.'
+      };
+    }
+    if (error.message === 'EXTERNAL_API_UNAVAILABLE') {
+      return {
+        status: 503,
+        message: 'External LLM API is unreachable. Check your internet connection or use local Ollama.'
+      };
+    }
+    if (error.message === 'EXTERNAL_API_MODEL_NOT_FOUND') {
+      return {
+        status: 404,
+        message: error.detail || 'Selected external API model is not available for your key.'
+      };
+    }
+    if (error.message === 'EXTERNAL_API_BAD_RESPONSE') {
+      return {
+        status: 502,
+        message: error.detail || 'External LLM API returned an invalid response.'
+      };
+    }
+    if (error.message === 'EXTERNAL_MODEL_INVALID') {
+      return {
+        status: 400,
+        message: 'Invalid external model identifier.'
       };
     }
     return { status: 500, message: 'Internal server error while processing message.' };
@@ -61,9 +98,63 @@ class ChatController {
 
   async extractDocument(req, res) {
     try {
-      const { fileName, contentBase64 } = req.body || {};
+      const userId = req.user.id;
+      const { fileName, contentBase64, chatId = null, scope } = req.body || {};
       const extracted = await documentService.extractDocument({ fileName, contentBase64 });
-      return res.status(200).json(extracted);
+
+      const defaultScope = fileName && String(fileName).toLowerCase().endsWith('.log') ? 'chat' : 'global';
+      const targetScope = scope === 'chat' || scope === 'global' ? scope : defaultScope;
+
+      let ragInfo = {
+        documentId: null,
+        scope: targetScope,
+        chunkCount: 0,
+        indexed: false,
+        deduplicated: false
+      };
+
+      try {
+        ragInfo = await ragService.ingestDocument({
+          userId,
+          chatId,
+          scope: targetScope,
+          fileName: extracted.fileName,
+          fileType: extracted.fileType,
+          rawText: extracted.rawText,
+          summaryMeta: extracted.baseSummaryMeta
+        });
+      } catch (ragErr) {
+        console.warn('[RAG] Falha ao indexar documento (seguindo com anexo inline):', ragErr.message);
+      }
+
+      let inlineText = extracted.extractedText;
+      let inlineTokens = extracted.estimatedTokens;
+      let summaryMeta = extracted.summaryMeta;
+
+      if (ragInfo.indexed && extracted.rawText.length > 4000) {
+        const preview = extracted.rawText.slice(0, 1400).trimEnd();
+        inlineText = `[Documento indexado no RAG (id=${ragInfo.documentId}, ${ragInfo.chunkCount} chunks). Trecho inicial:]\n${preview}\n\n[... Conteúdo completo disponível automaticamente via busca semântica RAG ...]`;
+        inlineTokens = documentService.estimateTokens(inlineText);
+        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} chunks RAG`;
+      } else if (ragInfo.indexed) {
+        summaryMeta = `${extracted.baseSummaryMeta} • ${ragInfo.chunkCount} chunks RAG`;
+      }
+
+      return res.status(200).json({
+        documentId: ragInfo.documentId,
+        scope: ragInfo.scope,
+        chunkCount: ragInfo.chunkCount,
+        indexed: ragInfo.indexed,
+        deduplicated: ragInfo.deduplicated,
+        fileName: extracted.fileName,
+        fileType: extracted.fileType,
+        summaryMeta,
+        charCount: inlineText.length,
+        originalCharCount: extracted.originalCharCount,
+        estimatedTokens: inlineTokens,
+        truncated: extracted.truncated && !ragInfo.indexed,
+        extractedText: inlineText
+      });
     } catch (error) {
       if (error.message === 'INVALID_DOCUMENT_NAME' || error.message === 'EMPTY_DOCUMENT_CONTENT') {
         return res.status(400).json({ message: 'Invalid or empty document file.' });
@@ -206,6 +297,7 @@ class ChatController {
         systemPrompt,
         {
           signal: abortController.signal,
+          onContextMeta: (meta) => writeEvent({ type: 'context_meta', ...meta }),
           onToken: (token) => writeEvent({ type: 'token', token })
         }
       );

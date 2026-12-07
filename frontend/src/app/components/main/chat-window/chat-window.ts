@@ -21,7 +21,8 @@ import {
   ContextTelemetry,
   ExtractedDocument,
   Message,
-  OllamaModel
+  OllamaModel,
+  RagSourceRef
 } from '../../../services/chat/window/chat-window';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
 import { MarkdownPipe } from '../../../pipes/markdown.pipe';
@@ -152,8 +153,18 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
       this.isPlusMenuOpen.set(false);
 
       if (id && isPlatformBrowser(this.platformId)) {
-        this.loadChatMetadata(id);
-        this.loadMessages(id);
+        const pending = this.chatWindowService.consumePendingHomeMessage();
+        if (pending) {
+          this.messages.set([]);
+          this.chatTitle.set('New Chat');
+          this.selectedModel.set(pending.model);
+          this.userPrompt = pending.rawQuestion;
+          this.pendingAttachments.set(pending.attachments);
+          this.dispatchMessageToChat(id);
+        } else {
+          this.loadChatMetadata(id);
+          this.loadMessages(id);
+        }
       } else {
         this.messages.set([]);
         this.chatTitle.set('New Chat');
@@ -246,7 +257,8 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
 
     let remaining = files.length;
     for (const file of files) {
-      this.chatWindowService.extractDocument(file).subscribe({
+      const defaultScope = file.name.toLowerCase().endsWith('.log') ? 'chat' : 'global';
+      this.chatWindowService.extractDocument(file, this.activeChatId(), defaultScope).subscribe({
         next: (extracted) => {
           this.pendingAttachments.update((list) => [
             ...list.filter((d) => d.fileName !== extracted.fileName),
@@ -487,12 +499,72 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     return `${blocks.join('\n\n')}\n\n${question}`;
   }
 
+  applyHomeSuggestion(promptTemplate: string): void {
+    this.userPrompt = promptTemplate;
+    setTimeout(() => {
+      if (this.messageInput?.nativeElement) {
+        this.messageInput.nativeElement.focus();
+        this.adjustTextareaHeight();
+      }
+    });
+  }
+
+  deleteActiveChat(): void {
+    const chatId = this.activeChatId();
+    if (!chatId || this.isSending()) return;
+
+    if (confirm('Are you sure you want to delete this conversation?')) {
+      this.chatLayoutService.deleteChat(chatId).subscribe({
+        next: () => this.router.navigate(['/chat']),
+        error: (err) => {
+          console.error('Failed to delete chat:', err);
+          this.errorBanner.set('Could not delete this conversation.');
+        }
+      });
+    }
+  }
+
   handleSendMessage(): void {
     const rawQuestion = this.userPrompt.trim();
     const attachmentsSnapshot = [...this.pendingAttachments()];
     const chatId = this.activeChatId();
 
-    if ((!rawQuestion && attachmentsSnapshot.length === 0) || !chatId || this.isSending()) {
+    if ((!rawQuestion && attachmentsSnapshot.length === 0) || this.isSending()) {
+      return;
+    }
+
+    // Na tela Home (/chat sem ID), cria o chat primeiro e despacha a primeira mensagem logo após navegar
+    if (!chatId) {
+      this.errorBanner.set(null);
+      this.isPlusMenuOpen.set(false);
+      this.isSending.set(true);
+      this.chatWindowService.setPendingHomeMessage({
+        rawQuestion,
+        attachments: attachmentsSnapshot,
+        model: this.selectedModel()
+      });
+
+      this.chatLayoutService.createNewChat().subscribe({
+        next: () => {
+          this.isSending.set(false);
+        },
+        error: () => {
+          this.chatWindowService.consumePendingHomeMessage();
+          this.isSending.set(false);
+          this.errorBanner.set('Could not start a new conversation. Please try again.');
+        }
+      });
+      return;
+    }
+
+    this.dispatchMessageToChat(chatId);
+  }
+
+  private dispatchMessageToChat(chatId: string): void {
+    const rawQuestion = this.userPrompt.trim();
+    const attachmentsSnapshot = [...this.pendingAttachments()];
+
+    if ((!rawQuestion && attachmentsSnapshot.length === 0) || this.isSending()) {
       return;
     }
 
@@ -507,13 +579,13 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
       content: composedContent
     };
 
-    const streamingAssistantMessage: Message = {
+    let currentAssistantMsg: Message = {
       chatId,
       sender: 'assistant',
       content: ''
     };
 
-    this.messages.update((list) => [...list, userMessage, streamingAssistantMessage]);
+    this.messages.update((list) => [...list, userMessage, currentAssistantMsg]);
     this.userPrompt = '';
     this.pendingAttachments.set([]);
     this.isSending.set(true);
@@ -526,6 +598,8 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
     const abortController = new AbortController();
     this.streamAbortController = abortController;
 
+    let activeRagSources: RagSourceRef[] = [];
+
     this.chatWindowService.streamMessage(
       {
         chatId,
@@ -534,19 +608,27 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
       },
       {
         signal: abortController.signal,
+        onContextMeta: (meta) => {
+          activeRagSources = meta.ragSources || [];
+          this.contextTelemetry.update((curr) => ({
+            ...curr,
+            ragChunksUsed: meta.ragChunksUsed
+          }));
+        },
         onToken: (tokenChunk) => {
           this.ollamaOnline.set(true);
           this.messages.update((list) => {
+            const idx = list.indexOf(currentAssistantMsg);
+            if (idx === -1) return list;
+
+            const updatedMsg: Message = {
+              ...list[idx],
+              content: list[idx].content + tokenChunk
+            };
+            currentAssistantMsg = updatedMsg;
+
             const copy = [...list];
-            const idx = copy.indexOf(streamingAssistantMessage);
-            if (idx !== -1) {
-              const updatedMsg: Message = {
-                ...copy[idx],
-                content: copy[idx].content + tokenChunk
-              };
-              copy[idx] = updatedMsg;
-              streamingAssistantMessage.content = updatedMsg.content;
-            }
+            copy[idx] = updatedMsg;
             return copy;
           });
           this.shouldScrollToBottom = true;
@@ -564,7 +646,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
           // Nada foi persistido (parou antes do 1º token ou a conexão caiu): desfaz o turno e devolve o prompt
           if (stoppedByUser && !message) {
             this.messages.update((list) =>
-              list.filter((m) => m !== userMessage && m !== streamingAssistantMessage)
+              list.filter((m) => m !== userMessage && m !== currentAssistantMsg)
             );
             this.userPrompt = rawQuestion;
             this.pendingAttachments.set(attachmentsSnapshot);
@@ -572,8 +654,11 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
           }
 
           if (message) {
+            const enrichedMessage: Message = activeRagSources.length > 0
+              ? { ...message, ragSources: activeRagSources }
+              : message;
             this.messages.update((list) =>
-              list.map((m) => (m === streamingAssistantMessage ? message : m))
+              list.map((m) => (m === currentAssistantMsg ? enrichedMessage : m))
             );
           }
 
@@ -600,7 +685,7 @@ export class ChatWindow implements OnInit, OnDestroy, AfterViewChecked {
 
           // Rollback das bolhas não persistidas e restauração integral de prompt + anexos
           this.messages.update((list) =>
-            list.filter((m) => m !== userMessage && m !== streamingAssistantMessage)
+            list.filter((m) => m !== userMessage && m !== currentAssistantMsg)
           );
 
           if (!this.userPrompt.trim()) {

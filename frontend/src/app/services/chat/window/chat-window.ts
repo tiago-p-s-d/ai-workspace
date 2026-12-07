@@ -7,12 +7,23 @@ import { API_URL } from '../../../app.config';
 
 export type MessageSender = 'user' | 'assistant';
 
+export interface RagSourceRef {
+  documentId: string;
+  fileName: string;
+  chunkIndex: number;
+  section?: string | null;
+  locationLabel?: string;
+  excerpt?: string;
+  score: number;
+}
+
 export interface Message {
   id?: number;
   chatId: string;
   sender: MessageSender;
   content: string;
   createdAt?: string;
+  ragSources?: RagSourceRef[];
 }
 
 export interface SendMessagePayload {
@@ -32,6 +43,8 @@ export interface ContextTelemetry {
   activeMessages: number;
   evictedMessagesCount: number;
   memoryAnchorActive: boolean;
+  ragChunksUsed?: number;
+  ragSources?: RagSourceRef[];
   tokPerSec: number;
   loadMs?: number;
 }
@@ -50,14 +63,25 @@ export interface OllamaModel {
 }
 
 export interface ExtractedDocument {
+  documentId?: string | null;
+  scope?: 'global' | 'chat';
+  chunkCount?: number;
+  indexed?: boolean;
+  deduplicated?: boolean;
   fileName: string;
-  fileType: 'word' | 'spreadsheet' | 'pdf' | 'markdown' | 'text';
+  fileType: 'word' | 'spreadsheet' | 'pdf' | 'markdown' | 'text' | 'code';
   summaryMeta: string;
   charCount: number;
   originalCharCount: number;
   estimatedTokens: number;
   truncated: boolean;
   extractedText: string;
+}
+
+export interface ContextMetaPayload {
+  memoriesUsed: number;
+  ragChunksUsed: number;
+  ragSources: RagSourceRef[];
 }
 
 export interface StreamDonePayload {
@@ -69,9 +93,16 @@ export interface StreamDonePayload {
 
 export interface StreamCallbacks {
   signal: AbortSignal;
+  onContextMeta?: (meta: ContextMetaPayload) => void;
   onToken: (token: string) => void;
   onDone: (payload: StreamDonePayload) => void;
   onError: (error: Error & { status?: number }) => void;
+}
+
+export interface PendingHomeMessage {
+  rawQuestion: string;
+  attachments: ExtractedDocument[];
+  model: string;
 }
 
 @Injectable({
@@ -82,6 +113,18 @@ export class ChatWindowService {
   private apiUrl = inject(API_URL);
   private platformId = inject(PLATFORM_ID);
   private router = inject(Router);
+
+  private pendingHomeMessage: PendingHomeMessage | null = null;
+
+  setPendingHomeMessage(payload: PendingHomeMessage): void {
+    this.pendingHomeMessage = payload;
+  }
+
+  consumePendingHomeMessage(): PendingHomeMessage | null {
+    const data = this.pendingHomeMessage;
+    this.pendingHomeMessage = null;
+    return data;
+  }
 
   private buildApiError(
     error: HttpErrorResponse,
@@ -108,14 +151,20 @@ export class ChatWindowService {
   }
 
   /**
-   * Extrai o texto estruturado de documentos (.docx, .xlsx, .xls, .csv, .ods, .pdf, .txt, código).
+   * Extrai o texto estruturado e indexa no RAG local (global ou por chat).
    */
-  extractDocument(file: File): Observable<ExtractedDocument> {
+  extractDocument(
+    file: File,
+    chatId?: string | null,
+    scope?: 'global' | 'chat'
+  ): Observable<ExtractedDocument> {
     return this.readFileAsBase64(file).pipe(
       switchMap((contentBase64) =>
         this.http.post<ExtractedDocument>(`${this.apiUrl}/chats/documents/extract`, {
           fileName: file.name,
-          contentBase64
+          contentBase64,
+          chatId: chatId || null,
+          scope
         })
       ),
       catchError((error: HttpErrorResponse) => {
@@ -233,7 +282,13 @@ export class ChatWindowService {
 
           const parsed = JSON.parse(dataLine.slice(6));
 
-          if (parsed.type === 'token' && parsed.token) {
+          if (parsed.type === 'context_meta') {
+            callbacks.onContextMeta?.({
+              memoriesUsed: Number(parsed.memoriesUsed) || 0,
+              ragChunksUsed: Number(parsed.ragChunksUsed) || 0,
+              ragSources: Array.isArray(parsed.ragSources) ? parsed.ragSources : []
+            });
+          } else if (parsed.type === 'token' && parsed.token) {
             callbacks.onToken(parsed.token);
           } else if (parsed.type === 'done') {
             doneDispatched = true;

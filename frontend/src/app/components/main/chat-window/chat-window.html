@@ -1,19 +1,125 @@
 <div class="chat-window-container">
+  <input #filePicker type="file" hidden multiple [accept]="fileAcceptFilter()" (change)="onFilesSelected($event)" />
+
   @if (!activeChatId()) {
-  <div class="no-chat-selected">
-    <div class="welcome-icon">
-      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 8V4H8"></path>
-        <rect width="16" height="12" x="4" y="8" rx="2"></rect>
-        <path d="M2 14h2"></path>
-        <path d="M20 14h2"></path>
-        <path d="M15 13v2"></path>
-        <path d="M9 13v2"></path>
-      </svg>
+  <div class="home-screen">
+    <div class="home-center-box">
+      <h1 class="home-heading">Send your first message</h1>
+
+      @if (errorBanner()) {
+      <div class="chat-error-banner home-error" role="alert">
+        <span>{{ errorBanner() }}</span>
+        <button type="button" class="banner-close" (click)="dismissError()" aria-label="Dismiss error">&times;</button>
+      </div>
+      }
+
+      @if (pendingAttachments().length > 0 || isExtractingDoc()) {
+      <div class="pending-attachments-bar home-attachments">
+        @for (doc of pendingAttachments(); track doc.fileName) {
+        <div class="attachment-chip" [class.truncated]="doc.truncated" [title]="doc.summaryMeta">
+          <i class="bi"
+            [class.bi-file-earmark-word]="doc.fileType === 'word'"
+            [class.bi-file-earmark-spreadsheet]="doc.fileType === 'spreadsheet'"
+            [class.bi-file-earmark-pdf]="doc.fileType === 'pdf'"
+            [class.bi-file-earmark-code]="doc.fileType === 'text' || doc.fileType === 'markdown'"></i>
+          <div class="chip-meta">
+            <span class="chip-name">{{ doc.fileName }}</span>
+            <span class="chip-sub">{{ doc.summaryMeta }}</span>
+          </div>
+          <button type="button" class="chip-remove" (click)="removePendingAttachment(doc.fileName)"
+            title="Remover anexo">&times;</button>
+        </div>
+        }
+
+        @if (isExtractingDoc()) {
+        <div class="attachment-chip loading">
+          <span class="mini-spinner"></span>
+          <span class="chip-name">Extraindo texto do documento...</span>
+        </div>
+        }
+      </div>
+      }
+
+      <form (ngSubmit)="handleSendMessage()" class="home-composer">
+        <textarea #messageInput [(ngModel)]="userPrompt" name="homePrompt" rows="3"
+          placeholder="How can I help you today?"
+          [disabled]="isSending()" (input)="adjustTextareaHeight()" (keydown)="onKeydown($event)"></textarea>
+
+        <div class="home-composer-toolbar">
+          <div class="toolbar-left">
+            <div class="plus-menu-wrapper">
+              <button type="button" class="btn-plus" [class.open]="isPlusMenuOpen()" [disabled]="isSending()"
+                (click)="togglePlusMenu($event)" title="Adicionar documentos para análise">
+                <i class="bi bi-plus-lg"></i>
+              </button>
+
+              @if (isPlusMenuOpen()) {
+              <div class="plus-popover-menu home-plus-popover">
+                <div class="plus-menu-header">Adicionar ao contexto</div>
+                <button type="button" class="plus-menu-item" (click)="triggerFileSelect('docs')">
+                  <i class="bi bi-file-earmark-word"></i>
+                  <div class="menu-item-text">
+                    <span class="item-title">Documento de Texto / Word / PDF</span>
+                    <span class="item-desc">.docx, .pdf, .txt, .md</span>
+                  </div>
+                </button>
+                <button type="button" class="plus-menu-item" (click)="triggerFileSelect('sheets')">
+                  <i class="bi bi-file-earmark-spreadsheet"></i>
+                  <div class="menu-item-text">
+                    <span class="item-title">Planilha / Dados Tabulares</span>
+                    <span class="item-desc">.xlsx, .xls, .csv, .tsv, .ods, .json</span>
+                  </div>
+                </button>
+                <button type="button" class="plus-menu-item" (click)="triggerFileSelect('code')">
+                  <i class="bi bi-file-earmark-code"></i>
+                  <div class="menu-item-text">
+                    <span class="item-title">Código-Fonte ou Log</span>
+                    <span class="item-desc">.ts, .js, .py, .sql, .yaml, .log</span>
+                  </div>
+                </button>
+              </div>
+              }
+            </div>
+          </div>
+
+          <div class="toolbar-right">
+            <span class="status-dot" [class.offline]="!ollamaOnline()"
+              [title]="ollamaOnline() ? 'Model provider connected' : 'Model provider unreachable'"></span>
+            <select class="model-select home-model-select" [ngModel]="selectedModel()" name="homeModel"
+              (ngModelChange)="selectedModel.set($event)">
+              @for (m of availableModels(); track m.name) {
+              <option [value]="m.name">{{ m.name }} ({{ m.size }})</option>
+              } @empty {
+              <option [value]="selectedModel()">{{ selectedModel() }}</option>
+              }
+            </select>
+
+            <button type="submit" class="btn-send" [disabled]="!canSend()" title="Send message">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="home-suggestions">
+        <button type="button" class="suggestion-pill" (click)="applyHomeSuggestion('Escreva uma função em TypeScript que ')">
+          <i class="bi bi-code-slash"></i> Code
+        </button>
+        <button type="button" class="suggestion-pill" (click)="applyHomeSuggestion('Explique de forma clara e objetiva como funciona ')">
+          <i class="bi bi-mortarboard"></i> Learn
+        </button>
+        <button type="button" class="suggestion-pill" (click)="applyHomeSuggestion('Resuma os principais pontos do documento anexado e liste os próximos passos.')">
+          <i class="bi bi-file-earmark-text"></i> Analyze Docs
+        </button>
+        <button type="button" class="suggestion-pill" (click)="applyHomeSuggestion('Ajude-me a estruturar e revisar ')">
+          <i class="bi bi-pencil"></i> Write
+        </button>
+      </div>
     </div>
-    <h2>AI Assistant</h2>
-    <p>Select a conversation from the sidebar or start a new chat to begin.</p>
   </div>
   } @else {
   <!-- Header com Título, Medidor de Memória/Contexto e Seletor de Modelo -->
@@ -82,6 +188,12 @@
             <strong>+{{ pendingAttachmentTokens() }} tok</strong>
           </div>
           }
+          @if (contextTelemetry().ragChunksUsed) {
+          <div class="popover-row">
+            <span>Trechos RAG consultados:</span>
+            <strong>{{ contextTelemetry().ragChunksUsed }} chunk(s)</strong>
+          </div>
+          }
           @if (contextTelemetry().tokPerSec > 0) {
           <div class="popover-row">
             <span>Velocidade da última geração:</span>
@@ -101,6 +213,11 @@
         <option [value]="selectedModel()">{{ selectedModel() }}</option>
         }
       </select>
+
+      <button type="button" class="btn-header-delete" [disabled]="isSending()" (click)="deleteActiveChat()"
+        title="Excluir esta conversa" aria-label="Excluir esta conversa">
+        <i class="bi bi-trash"></i>
+      </button>
     </div>
   </header>
 
@@ -172,6 +289,28 @@
             <span></span>
           </div>
           }
+
+          @if (msg.ragSources && msg.ragSources.length > 0) {
+          <details class="rag-sources-box">
+            <summary class="rag-sources-summary">
+              <i class="bi bi-journal-text"></i>
+              <span>Fontes consultadas ({{ msg.ragSources.length }})</span>
+            </summary>
+            <ul class="rag-sources-list">
+              @for (src of msg.ragSources; track src.documentId + '-' + src.chunkIndex) {
+              <li class="rag-source-item">
+                <div class="rag-source-head">
+                  <strong>{{ src.fileName }}</strong>
+                  <span class="rag-score"> — {{ src.locationLabel || ('Parte ' + (src.chunkIndex + 1)) }}</span>
+                </div>
+                @if (src.excerpt) {
+                <p class="rag-source-excerpt">"{{ src.excerpt }}"</p>
+                }
+              </li>
+              }
+            </ul>
+          </details>
+          }
         }
       </div>
     </div>
@@ -185,7 +324,6 @@
 
   <!-- Input Footer com Menu '+' de Documentos e Botão Send / Stop -->
   <footer class="input-area">
-    <input #filePicker type="file" hidden multiple [accept]="fileAcceptFilter()" (change)="onFilesSelected($event)" />
 
     <!-- Chips de Documentos Anexados Antes do Envio -->
     @if (pendingAttachments().length > 0 || isExtractingDoc()) {

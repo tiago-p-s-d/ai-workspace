@@ -18,11 +18,37 @@
 
 .sidebar-header {
   margin-bottom: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.btn-home {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid #3c3e52;
+  background: #252528;
+  color: #cdd6f4;
+  text-decoration: none;
+  font-size: 1.05rem;
+  transition: all 0.2s ease;
+}
+
+.btn-home:hover,
+.btn-home.active-home {
+  background: rgba(232, 220, 197, 0.14);
+  border-color: #e8dcc5;
+  color: #e8dcc5;
 }
 
 .btn-new-chat {
-  width: 100%;
-  padding: 0.75rem 1rem;
+  flex: 1;
+  padding: 0.65rem 1rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -72,10 +98,13 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .chat-link {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   padding: 0.7rem 0.85rem;

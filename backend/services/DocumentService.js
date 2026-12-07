@@ -3,7 +3,8 @@ const mammoth = require('mammoth');
 const XLSX = require('xlsx');
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
-const DEFAULT_MAX_CHARS = 14000; // ~3,800 tokens (safe inside 6144 num_ctx on 6GB VRAM)
+const DEFAULT_MAX_CHARS = 14000; // Fallback inline quando RAG não indexar
+const DEFAULT_RAG_MAX_CHARS = 300000; // Até ~300k chars para indexação em chunks RAG
 
 const TEXT_EXTENSIONS = new Set([
   '.txt', '.md', '.markdown', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini',
@@ -19,7 +20,7 @@ class DocumentService {
     return Math.ceil((text || '').length / 3.5) + 6;
   }
 
-  async extractDocument({ fileName, contentBase64 }) {
+  async extractRawDocument({ fileName, contentBase64 }) {
     if (!fileName || typeof fileName !== 'string') {
       throw new Error('INVALID_DOCUMENT_NAME');
     }
@@ -43,7 +44,7 @@ class DocumentService {
     }
 
     const ext = path.extname(fileName).toLowerCase();
-    const maxChars = Number(process.env.MAX_DOC_CHARS) || DEFAULT_MAX_CHARS;
+    const ragMaxChars = Number(process.env.RAG_MAX_DOC_CHARS) || DEFAULT_RAG_MAX_CHARS;
 
     let rawText = '';
     let fileType = 'text';
@@ -78,8 +79,29 @@ class DocumentService {
       throw new Error('DOCUMENT_NO_READABLE_TEXT');
     }
 
+    let truncatedForRag = false;
+    let boundedRawText = rawText;
+    if (boundedRawText.length > ragMaxChars) {
+      truncatedForRag = true;
+      boundedRawText = boundedRawText.slice(0, ragMaxChars).trimEnd();
+    }
+
+    return {
+      fileName: path.basename(fileName),
+      fileType,
+      baseSummaryMeta: summaryMeta,
+      originalCharCount: rawText.length,
+      truncatedForRag,
+      rawText: boundedRawText
+    };
+  }
+
+  async extractDocument({ fileName, contentBase64 }) {
+    const raw = await this.extractRawDocument({ fileName, contentBase64 });
+    const maxChars = Number(process.env.MAX_DOC_CHARS) || DEFAULT_MAX_CHARS;
+
     let truncated = false;
-    let finalContent = rawText;
+    let finalContent = raw.rawText;
 
     if (finalContent.length > maxChars) {
       truncated = true;
@@ -91,13 +113,15 @@ class DocumentService {
     const estimatedTokens = this.estimateTokens(finalContent);
 
     return {
-      fileName: path.basename(fileName),
-      fileType,
-      summaryMeta: `${summaryMeta} • ~${estimatedTokens} tok${truncated ? ' (truncado)' : ''}`,
+      fileName: raw.fileName,
+      fileType: raw.fileType,
+      baseSummaryMeta: raw.baseSummaryMeta,
+      summaryMeta: `${raw.baseSummaryMeta} • ~${estimatedTokens} tok${truncated ? ' (truncado)' : ''}`,
       charCount: finalContent.length,
-      originalCharCount: rawText.length,
+      originalCharCount: raw.originalCharCount,
       estimatedTokens,
       truncated,
+      rawText: raw.rawText,
       extractedText: finalContent
     };
   }
