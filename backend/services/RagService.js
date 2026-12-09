@@ -4,8 +4,12 @@ const chunkingService = require('./ChunkingService');
 const embeddingService = require('./EmbeddingService');
 
 const RRF_K = 60;
-const MIN_COSINE_SCORE = 0.30;
+const MIN_COSINE_SCORE = 0.45;
+const MIN_SPARSE_VERIFY_COSINE = 0.25;
 const MAX_CHUNKS_PER_DOC = 2;
+
+const CASUAL_GREETING_REGEX =
+  /^(?:ol[aá]|oi+|e\s*a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem(?:\s+com\s+voc[eê])?|como\s+vai|quem\s+[eé]\s+voc[eê]|o\s+que\s+voc[eê]\s+faz|obrigad[oa]|valeu|hi+|hello|hey|good\s+(?:morning|afternoon|evening)|how\s+are\s+you|who\s+are\s+you|what\s+can\s+you\s+do|thanks|thank\s+you)[!?.,\s]*$/i;
 
 class RagService {
   constructor() {
@@ -212,13 +216,31 @@ class RagService {
     }
   }
 
+  isCasualGreeting(query) {
+    const normalized = String(query || '')
+      .replace(/[^\p{L}\p{N}\s?!.,]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!normalized) return true;
+    if (CASUAL_GREETING_REGEX.test(normalized)) return true;
+
+    // Combined short greeting + identity question like "olá. quem é você?"
+    const parts = normalized
+      .split(/[.!?\n]+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    return parts.length > 0 && parts.every((part) => CASUAL_GREETING_REGEX.test(part));
+  }
+
   /**
    * Busca Híbrida (Similaridade de Cosseno Float32 + FULLTEXT MySQL) com fusão RRF e isolamento por user_id.
    */
   async searchRelevantChunks({ userId, chatId = null, query, topK, maxTokens = 900 }) {
     const effectiveTopK = topK || Number(process.env.RAG_TOP_K) || 5;
     const cleanQuery = String(query || '').trim();
-    if (!cleanQuery) return { chunks: [], sources: [] };
+    if (!cleanQuery || this.isCasualGreeting(cleanQuery)) {
+      return { chunks: [], sources: [] };
+    }
 
     const allUserChunks = await this.getUserChunksCached(userId);
     const eligibleChunks = allUserChunks.filter(
@@ -237,11 +259,13 @@ class RagService {
       this.lexicalSearch(userId, chatId, cleanQuery, 25)
     ]);
 
+    const denseScoreById = new Map();
     const denseRanked = [];
     if (queryVec) {
       for (const chunk of eligibleChunks) {
         if (!chunk.vec) continue;
         const cosine = embeddingService.cosineSimilarity(queryVec, chunk.vec);
+        denseScoreById.set(chunk.id, cosine);
         if (cosine >= MIN_COSINE_SCORE) {
           denseRanked.push({ id: chunk.id, score: cosine });
         }
@@ -259,6 +283,10 @@ class RagService {
 
     sparseIds.forEach((id, idx) => {
       if (!chunkById.has(id)) return;
+      // When embeddings are available, discard sparse hits that are semantically unrelated
+      if (queryVec && denseScoreById.has(id) && denseScoreById.get(id) < MIN_SPARSE_VERIFY_COSINE) {
+        return;
+      }
       const rank = idx + 1;
       rrfScores.set(id, (rrfScores.get(id) || 0) + 1 / (RRF_K + rank));
     });
@@ -316,12 +344,12 @@ class RagService {
         .trim();
       const excerpt = cleanBody.length > 220 ? `${cleanBody.slice(0, 217).trimEnd()}...` : cleanBody;
 
-      let locationLabel = `Parte ${c.chunkIndex + 1}`;
+      let locationLabel = `Part ${c.chunkIndex + 1}`;
       if (c.metadata?.part && c.metadata?.totalParts) {
-        locationLabel = `Parte ${c.metadata.part}/${c.metadata.totalParts}`;
+        locationLabel = `Part ${c.metadata.part}/${c.metadata.totalParts}`;
       }
       if (c.metadata?.sheet) {
-        locationLabel = `Aba "${c.metadata.sheet}"${c.metadata.rowRange ? ` (linhas ${c.metadata.rowRange})` : ''}`;
+        locationLabel = `Sheet "${c.metadata.sheet}"${c.metadata.rowRange ? ` (rows ${c.metadata.rowRange})` : ''}`;
       }
       if (c.metadata?.section) {
         locationLabel += ` • ${c.metadata.section}`;

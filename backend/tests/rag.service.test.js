@@ -255,3 +255,37 @@ test('ExternalLlmService lista APIs gratuitas configuradas e faz streaming SSE O
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODELS;
 });
+
+test('não consulta fontes RAG em saudações casuais ou chunks semanticamente irrelevantes', async (t) => {
+  t.mock.method(embeddingService, 'embedTexts', async (texts) =>
+    texts.map(() => embeddingService.normalizeL2([1, 0, 0]))
+  );
+  // Orthogonal vector -> cosine = 0 (< MIN_COSINE_SCORE)
+  t.mock.method(embeddingService, 'embedOne', async () => embeddingService.normalizeL2([0, 1, 0]));
+
+  await ragService.ingestDocument({
+    userId: 10,
+    chatId: 'chat-a',
+    scope: 'global',
+    fileName: 'cartas.docx',
+    fileType: 'word',
+    rawText: 'Carta de recomendação acadêmica.',
+    summaryMeta: 'Word • 1 paragraph(s)'
+  });
+
+  const greetingRes = await ragService.searchRelevantChunks({
+    userId: 10,
+    chatId: 'chat-a',
+    query: 'olá. quem é você?'
+  });
+  assert.equal(greetingRes.chunks.length, 0);
+  assert.equal(greetingRes.sources.length, 0);
+
+  const unrelatedRes = await ragService.searchRelevantChunks({
+    userId: 10,
+    chatId: 'chat-a',
+    query: 'qual a capital da frança?'
+  });
+  assert.equal(unrelatedRes.chunks.length, 0);
+  assert.equal(unrelatedRes.sources.length, 0);
+});
