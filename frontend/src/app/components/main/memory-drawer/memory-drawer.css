@@ -295,3 +295,18 @@
   font-weight: 600;
   margin-bottom: 0.35rem;
 }
+
+@media (max-width: 575.98px) {
+  .drawer-panel {
+    width: 100vw;
+    max-width: 100vw;
+  }
+
+  .add-memory-form {
+    flex-wrap: wrap;
+  }
+
+  .cat-select {
+    flex: 1 1 100%;
+  }
+}

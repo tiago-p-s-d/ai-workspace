@@ -1,9 +1,32 @@
 <div class="chat-layout-container">
+  <div class="mobile-topbar d-flex d-md-none align-items-center justify-content-between">
+    <button
+      type="button"
+      class="mobile-menu-btn d-inline-flex align-items-center justify-content-center"
+      (click)="toggleMobileSidebar()"
+      aria-label="Toggle menu"
+    >
+      <i class="bi bi-list"></i>
+    </button>
+    <span class="mobile-brand">AI Workspace</span>
+    <button
+      type="button"
+      class="mobile-menu-btn d-inline-flex align-items-center justify-content-center"
+      (click)="handleNewChat()"
+      aria-label="New chat"
+    >
+      <i class="bi bi-plus-lg"></i>
+    </button>
+  </div>
 
-  <aside class="sidebar">
+  @if (isMobileSidebarOpen()) {
+    <div class="sidebar-backdrop d-md-none" (click)="closeMobileSidebar()"></div>
+  }
+
+  <aside class="sidebar" [class.mobile-open]="isMobileSidebarOpen()">
     <div class="sidebar-header">
       <a routerLink="/chat" routerLinkActive="active-home" [routerLinkActiveOptions]="{ exact: true }"
-        class="btn-home" title="Back to Home">
+        class="btn-home" title="Back to Home" (click)="closeMobileSidebar()">
         <i class="bi bi-house"></i>
       </a>
       <button class="btn-new-chat" (click)="handleNewChat()">
@@ -24,7 +47,8 @@
             <a
               [routerLink]="['/chat', chat.id]"
               routerLinkActive="active"
-              class="chat-link">
+              class="chat-link"
+              (click)="closeMobileSidebar()">
               <span class="chat-title">{{ chat.title || 'Untitled Chat' }}</span>
             </a>
 
@@ -47,7 +71,7 @@
 
     <!-- Memory & RAG Base Button -->
     <div class="memory-nav-box">
-      <button type="button" class="btn-memory-drawer" (click)="memoryService.openDrawer('memories')">
+      <button type="button" class="btn-memory-drawer" (click)="closeMobileSidebar(); memoryService.openDrawer('memories')">
         <span class="memory-nav-left">
           <i class="bi bi-cpu"></i>
           <span>Memory &amp; Docs</span>

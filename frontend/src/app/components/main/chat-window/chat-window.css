@@ -44,3 +44,13 @@
   background-color: var(--ai-bg-sidebar);
   border-top: 1px solid var(--ai-border);
 }
+
+@media (max-width: 767.98px) {
+  .home-heading {
+    font-size: 1.6rem;
+  }
+
+  .input-area {
+    padding: 0.6rem 0.85rem 0.9rem;
+  }
+}

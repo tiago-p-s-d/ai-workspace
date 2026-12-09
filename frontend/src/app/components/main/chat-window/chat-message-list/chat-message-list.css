@@ -185,3 +185,15 @@
     opacity: 1;
   }
 }
+
+@media (max-width: 767.98px) {
+  .messages-viewport {
+    padding: 1rem 0.85rem;
+  }
+
+  .message-bubble {
+    max-width: 92%;
+    padding: 0.75rem 0.95rem;
+    font-size: 0.92rem;
+  }
+}

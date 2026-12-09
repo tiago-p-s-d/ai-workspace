@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, PLATFORM_ID } from '@angular/core';
+import { Component, OnInit, inject, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { ChatLayoutService } from '../../../services/chat/layout/chat-layout';
@@ -22,6 +22,7 @@ export class ChatLayout implements OnInit {
 
   chats = this.layoutService.chats;
   isLoading = this.layoutService.isLoading;
+  isMobileSidebarOpen = signal<boolean>(false);
   userEmail: string | null = null;
 
   ngOnInit(): void {
@@ -39,7 +40,16 @@ export class ChatLayout implements OnInit {
     });
   }
 
+  toggleMobileSidebar(): void {
+    this.isMobileSidebarOpen.update((v) => !v);
+  }
+
+  closeMobileSidebar(): void {
+    this.isMobileSidebarOpen.set(false);
+  }
+
   handleNewChat(): void {
+    this.closeMobileSidebar();
     this.layoutService.createNewChat().subscribe();
   }
 
