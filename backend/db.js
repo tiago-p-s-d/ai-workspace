@@ -5,7 +5,8 @@ const knexfile = require('./knexfile');
  * Singleton instance of the database connection.
  * @type {import('knex').Knex}
  */
-const db = knex(knexfile.development);
+const env = process.env.NODE_ENV || 'development';
+const db = knex(knexfile[env] || knexfile.development);
 
 /**
  * Tests the database connectivity when the application starts.
